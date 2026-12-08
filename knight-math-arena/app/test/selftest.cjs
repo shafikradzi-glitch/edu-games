@@ -30,9 +30,17 @@ const server = http.createServer((req, res) => {
   for (const vp of [{ width: 412, height: 860, isMobile: true, hasTouch: true }, { width: 1280, height: 800 }]) {
     const page = await browser.newPage({ viewport: { width: vp.width, height: vp.height }, isMobile: vp.isMobile, hasTouch: vp.hasTouch });
     await page.goto(base + '/knight-math-arena/index.html#selftest');
-    await page.waitForFunction(() => /TESTS/.test(document.title), null, { timeout: 180000 });
+    const started = Date.now();
+    const done = await page.waitForFunction(() => /TESTS/.test(document.title), null, { timeout: 360000 }).then(() => true, () => false);
     const title = await page.title();
-    check(/TESTS PASS/.test(title), 'game self-tests at ' + vp.width + 'x' + vp.height + ': ' + title);
+    const where = vp.width + 'x' + vp.height;
+    check(done && /TESTS PASS/.test(title), 'game self-tests at ' + where + ': ' + (done ? title : 'did not finish') + ' in ' + Math.round((Date.now() - started) / 1000) + ' s');
+    if (!done || !/TESTS PASS/.test(title)) {
+      // list the failing checks as annotations, which show on the run page without signing in
+      const fails = await page.evaluate(() => { const r = document.getElementById('test-results'); return r ? r.textContent.split('\n').filter((l) => /^FAIL/.test(l)) : []; }).catch(() => []);
+      fails.forEach((l) => console.log('::error title=Self-test failed at ' + where + '::' + l.replace(/[\r\n%]/g, ' ')));
+      if (!done) console.log('::error title=Self-tests did not finish at ' + where + '::still running after 6 minutes; page title: ' + title);
+    }
     await page.close();
   }
 

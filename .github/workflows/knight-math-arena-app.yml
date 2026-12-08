@@ -1,0 +1,161 @@
+# Builds Knight Math Arena as apps:
+#   - web app (PWA) on GitHub Pages: https://shafikradzi-glitch.github.io/edu-games/
+#   - Windows installer and portable .exe
+#   - Android .apk
+# On every change to main it publishes a new GitHub Release with the files, so
+# https://github.com/shafikradzi-glitch/edu-games/releases/latest always has the newest version.
+# Pull requests only build and test (the files can be downloaded from the run's "Artifacts").
+name: Knight Math Arena apps
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'knight-math-arena/**'
+      - '.github/workflows/knight-math-arena-app.yml'
+  pull_request:
+    paths:
+      - 'knight-math-arena/**'
+      - '.github/workflows/knight-math-arena-app.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kma-apps-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP_VERSION: 1.0.${{ github.run_number }}
+  APP_VERSION_CODE: ${{ github.run_number }}
+
+jobs:
+  web:
+    name: Web app (PWA)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Prepare web app
+        run: node knight-math-arena/app/prepare.mjs web site
+      - name: Test the web app (self-tests, installable, works offline)
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" node knight-math-arena/app/test/selftest.cjs site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy-web:
+    name: Publish web app to GitHub Pages
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: web
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5
+
+  windows:
+    name: Windows app
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: knight-math-arena/app/desktop
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: knight-math-arena/app/desktop/package-lock.json
+      - run: npm ci
+      - run: node ../prepare.mjs app www
+      - run: npm version ${{ env.APP_VERSION }} --no-git-tag-version --allow-same-version
+      - name: Build installer and portable .exe
+        run: npx electron-builder --win --publish never
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: |
+            knight-math-arena/app/desktop/release/KnightMathArena-Setup.exe
+            knight-math-arena/app/desktop/release/KnightMathArena-Portable.exe
+          if-no-files-found: error
+
+  android:
+    name: Android app
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: knight-math-arena/app/android
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: knight-math-arena/app/android/package-lock.json
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - name: Create Android project
+        run: node setup.mjs
+      - name: Build APK
+        working-directory: knight-math-arena/app/android/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../KnightMathArena.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android
+          path: knight-math-arena/app/android/KnightMathArena.apk
+          if-no-files-found: error
+
+  release:
+    name: Publish downloads
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [web, windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - run: cp knight-math-arena/KnightMathArena.html dist/
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: knight-math-arena-v${{ env.APP_VERSION }}
+          name: Knight Math Arena ${{ env.APP_VERSION }}
+          make_latest: true
+          body: |
+            **Play or install from the web:** https://shafikradzi-glitch.github.io/edu-games/
+
+            | File | For |
+            | --- | --- |
+            | KnightMathArena-Setup.exe | Windows: installs the game with a desktop shortcut |
+            | KnightMathArena-Portable.exe | Windows: runs straight away, nothing installed (good for school PCs or a USB stick) |
+            | KnightMathArena.apk | Android phones and tablets |
+            | KnightMathArena.html | Any browser: open the file to play, no install |
+
+            Windows may say "Windows protected your PC" because the app is not signed: click **More info**, then **Run anyway**.
+            On Android, allow your browser or Files app to install unknown apps when asked.
+          files: |
+            dist/KnightMathArena-Setup.exe
+            dist/KnightMathArena-Portable.exe
+            dist/KnightMathArena.apk
+            dist/KnightMathArena.html

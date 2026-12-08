@@ -1,0 +1,51 @@
+<!-- Added by app/prepare.mjs for the web app: offline support and an "Install" button on the title screen. -->
+<style>
+#kma-install { position: fixed; z-index: 50; right: calc(12px + env(safe-area-inset-right, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  display: flex; gap: 8px; align-items: center; max-width: min(92vw, 420px); }
+#kma-install button { font: inherit; font-weight: bold; font-size: 16px; border: 0; border-radius: 999px; padding: 10px 16px; cursor: pointer;
+  background: #f2c14e; color: #2b2118; box-shadow: 0 3px 0 #b8862b, 0 6px 14px rgba(0,0,0,.3); }
+#kma-install .tip { background: rgba(18,33,24,.94); color: #fff; border-radius: 14px; padding: 10px 14px; font-size: 15px; line-height: 1.35; }
+#kma-install .tip b { color: #f2c14e; }
+#kma-install .x { background: transparent; color: #fff; box-shadow: none; padding: 6px 10px; }
+</style>
+<div id="kma-install" class="hidden"></div>
+<script>
+(function () {
+  var box = document.getElementById('kma-install'), intro = document.getElementById('intro');
+  var deferred = null, standalone = window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone;
+  var ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var dismissed = false;
+  try { dismissed = localStorage.getItem('kma_install_hidden') === '1'; } catch (e) {}
+
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+  }
+
+  function hide() { box.classList.add('hidden'); box.innerHTML = ''; }
+  function closeBtn() {
+    var x = document.createElement('button'); x.className = 'x'; x.setAttribute('aria-label', 'Close'); x.textContent = '✕';
+    x.onclick = function () { dismissed = true; try { localStorage.setItem('kma_install_hidden', '1'); } catch (e) {} hide(); };
+    return x;
+  }
+  function show() {
+    if (standalone || dismissed || box.childNodes.length) return;
+    if (deferred) {
+      var b = document.createElement('button'); b.textContent = '⬇ Install game';
+      b.onclick = function () { deferred.prompt(); deferred.userChoice.finally(function () { deferred = null; hide(); }); };
+      box.appendChild(b); box.appendChild(closeBtn());
+    } else if (ios) {
+      var t = document.createElement('div'); t.className = 'tip';
+      t.innerHTML = 'Install: tap <b>Share</b> ↑ then <b>Add to Home Screen</b>';
+      box.appendChild(t); box.appendChild(closeBtn());
+    } else { return; }
+    box.classList.remove('hidden');
+  }
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferred = e; hide(); update(); });
+  window.addEventListener('appinstalled', function () { standalone = true; hide(); });
+  function update() {
+    var onTitle = intro && !intro.classList.contains('hidden');
+    if (onTitle) show(); else if (box.childNodes.length) hide();
+  }
+  setInterval(update, 500);
+})();
+</script>

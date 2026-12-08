@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14241a">
+<title>Knight Math Arena: play or download</title>
+<link rel="icon" type="image/png" href="icon-192.png">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; font-family: "Trebuchet MS", "Segoe UI", Verdana, system-ui, sans-serif; color: #2b2118;
+    background: radial-gradient(circle at 50% 20%, #5fae5a, #14241a 75%); display: flex; align-items: center; justify-content: center; padding: 24px 14px; }
+  main { background: #fdf6e3; border-radius: 22px; max-width: 640px; width: 100%; padding: 26px 22px; box-shadow: 0 12px 40px rgba(0,0,0,.35); }
+  header { display: flex; gap: 16px; align-items: center; }
+  header img { width: 88px; height: 88px; border-radius: 20px; }
+  h1 { margin: 0; font-size: 30px; }
+  .sub { margin: 4px 0 0; color: #5b4a3a; }
+  .big { display: block; text-align: center; text-decoration: none; font-weight: bold; font-size: 22px; padding: 16px; margin: 22px 0 8px;
+    border-radius: 16px; background: #f2c14e; color: #2b2118; box-shadow: 0 4px 0 #b8862b; }
+  h2 { font-size: 20px; margin: 26px 0 8px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+  .dl { display: block; text-decoration: none; color: #fff; background: #2f6b3a; border-radius: 14px; padding: 12px 14px; box-shadow: 0 3px 0 #14241a; }
+  .dl b { display: block; font-size: 17px; }
+  .dl span { font-size: 14px; opacity: .85; }
+  details { background: #f3e7c4; border-radius: 12px; padding: 10px 14px; margin: 8px 0; }
+  summary { font-weight: bold; cursor: pointer; }
+  ol { margin: 8px 0 4px; padding-left: 22px; line-height: 1.5; }
+  .small { font-size: 13px; color: #6b5a48; margin-top: 22px; }
+  a { color: #2f6b3a; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="icon-192.png" alt="">
+    <div>
+      <h1>Knight Math Arena</h1>
+      <p class="sub">A 3D maths adventure for ages 10 to 12. Beat the skeletons with addition and subtraction.</p>
+    </div>
+  </header>
+
+  <a class="big" href="knight-math-arena/">&#9876; Play now</a>
+  <p style="text-align:center;margin:0">Works on computers, tablets and phones. After it loads once, it also works offline.</p>
+
+  <h2>Install it as an app</h2>
+  <details>
+    <summary>Android phone or tablet (Chrome)</summary>
+    <ol>
+      <li>Tap <b>Play now</b>.</li>
+      <li>On the title screen tap <b>Install game</b>. If you don't see it, open the Chrome menu (&#8942;) and tap <b>Add to Home screen</b> or <b>Install app</b>.</li>
+      <li>The Knight icon appears on your home screen.</li>
+    </ol>
+  </details>
+  <details>
+    <summary>iPhone or iPad (Safari)</summary>
+    <ol>
+      <li>Open this page in <b>Safari</b> and tap <b>Play now</b>.</li>
+      <li>Tap the <b>Share</b> button (square with an arrow), then <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+    </ol>
+  </details>
+  <details>
+    <summary>Windows, Mac or Chromebook (Chrome or Edge)</summary>
+    <ol>
+      <li>Click <b>Play now</b>.</li>
+      <li>Click <b>Install game</b> on the title screen, or the install icon at the right end of the address bar.</li>
+    </ol>
+  </details>
+
+  <h2>Or download the app file</h2>
+  <div class="grid">
+    <a class="dl" href="https://github.com/shafikradzi-glitch/edu-games/releases/latest/download/KnightMathArena-Setup.exe"><b>Windows installer</b><span>KnightMathArena-Setup.exe</span></a>
+    <a class="dl" href="https://github.com/shafikradzi-glitch/edu-games/releases/latest/download/KnightMathArena-Portable.exe"><b>Windows, no install</b><span>KnightMathArena-Portable.exe</span></a>
+    <a class="dl" href="https://github.com/shafikradzi-glitch/edu-games/releases/latest/download/KnightMathArena.apk"><b>Android app</b><span>KnightMathArena.apk</span></a>
+  </div>
+  <details>
+    <summary>Windows says &ldquo;Windows protected your PC&rdquo;</summary>
+    <p>The app is not signed with a paid certificate, so Windows warns about it. Click <b>More info</b>, then <b>Run anyway</b>.</p>
+  </details>
+  <details>
+    <summary>Installing the Android file</summary>
+    <ol>
+      <li>Download <b>KnightMathArena.apk</b> on the phone and open it.</li>
+      <li>If asked, allow your browser or Files app to <b>install unknown apps</b>, then tap <b>Install</b>.</li>
+    </ol>
+  </details>
+
+  <p class="small">Version @@VERSION@@ &middot; 3D models by <a href="https://kaylousberg.com">KayKit</a> (CC0) &middot; built with <a href="https://threejs.org">three.js</a> &middot; <a href="https://github.com/shafikradzi-glitch/edu-games/releases/latest">all downloads</a></p>
+</main>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "appId": "io.github.shafikradzi_glitch.knightmatharena",
+  "appName": "Knight Math Arena",
+  "webDir": "www",
+  "backgroundColor": "#14241a",
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  }
+}

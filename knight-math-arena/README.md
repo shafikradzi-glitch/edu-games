@@ -32,7 +32,7 @@ How the apps are built is explained in [`app/README.md`](app/README.md).
 - The **stage map** is a 3D island model of the kingdom, built from the same KayKit models as the stages: six areas (forest, village, river with a bridge, graveyard, castle ruins and the King's castle) joined by one road that ends at a throne. The 3D Knight stands at the stage he last fought. When a stage is cleared he walks along the road to the next area, the road behind him turns gold, and the next stage opens. After the King he walks on to the throne. On small screens the stage names shrink to stars (or just the numbered markers) so nothing overlaps.
 - Any open stage can be replayed at any time, so there is no restart from Level 1.
 - Each stage earns up to **3 stars for accuracy**, not speed: no mistakes gives 3 stars, up to 2 mistakes gives 2, otherwise 1.
-- The **armoury** holds 11 pieces of knight gear (capes, shields and weapons). Each one is earned by playing (beating a boss, collecting stars or a flawless stage), never bought or random. The armoury shows how to earn each locked piece.
+- The **armoury** holds 11 pieces of knight gear (capes, shields and weapons). Each one is earned by playing (beating a boss, collecting stars or a flawless stage), never bought or random. Each piece is shown as a 3D picture drawn from the game models (capes are shown on the Knight), and the armoury says how to earn each locked piece.
 - Progress is saved on the device.
 
 ## Stages
@@ -63,7 +63,7 @@ If a tree or wall gets between the camera and a fighter, it turns see-through un
 
 ## Tests
 
-Open the game with `#selftest` at the end of the address (for example `KnightMathArena.html#selftest`). It runs 184 checks: question generation and tips for every level, mistake reasons and similar practice questions, stage and boss rules, stars, saved progress and gear unlocks, the training fight, the 3D kingdom map and the Knight's walk between areas, the armoury screen, the mistake-and-practice flow, playing through all six stages, pause, the on-screen layout, the camera controls (including framing the bigger bosses), the six stages, and that the Knight never hides the skeleton when he strikes. For each stage it checks that no prop stands on the fighting path and, from 648 camera angles, that both fighters stay on screen and any prop in the way turns see-through. Add `#selftest-no3d` to skip the 3D checks. The tab title shows `TESTS PASS` or `TESTS FAIL`.
+Open the game with `#selftest` at the end of the address (for example `KnightMathArena.html#selftest`). It runs 190 checks: question generation and tips for every level, mistake reasons and similar practice questions, stage and boss rules, stars, saved progress and gear unlocks, the training fight, the 3D kingdom map and the Knight's walk between areas, the armoury screen and its 3D item pictures, the mistake-and-practice flow, playing through all six stages, pause, the on-screen layout, the camera controls (including framing the bigger bosses), the six stages, and that the Knight never hides the skeleton when he strikes. For each stage it checks that no prop stands on the fighting path and, from 648 camera angles, that both fighters stay on screen and any prop in the way turns see-through. Add `#selftest-no3d` to skip the 3D checks. The tab title shows `TESTS PASS` or `TESTS FAIL`.
 
 ## Changing the game
 

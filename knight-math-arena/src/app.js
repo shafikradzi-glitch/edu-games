@@ -91,7 +91,7 @@
     knightStrike: function () { return wait(1.2); },
     skeletonStrike: function () { return wait(1.0); },
     skeletonLeave: function () { return wait(0.4); },
-    reset: function () {}, victory: function () {}, defeat: function () {}, equip: function () {},
+    reset: function () {}, victory: function () {}, defeat: function () {}, equip: function () {}, gearPicture: function () { return null; },
     setStage: function (i) { World.stage = i; }, snapCamera: function () {},
     showMap: function () {}, mapPlace: function () {}, mapWalk: function () { return wait(2.4); }, mapScreen: function () { return null; }, mapKnightScreen: function () { return null; },
     update: function () {}, render: function () {}, resize: function () {}
@@ -281,13 +281,80 @@
         slot.children.slice().forEach(function (c) { slot.remove(c); });
         var m = held(pair[1].model); if (m) slot.add(m);
       });
-      if (capeMesh && cape) {
-        if (cape.id === 'cape_red') capeMesh.material = capeOriginal;
-        else {
-          var mat = capeOriginal.clone(); mat.map = null; mat.color = new THREE.Color(cape.color); mat.needsUpdate = true;
-          capeMesh.material = mat;
-        }
+      if (capeMesh && cape) capeMesh.material = capeMaterial(cape);
+    };
+    var capeMats = {};
+    function capeMaterial(cape) {
+      if (cape.id === 'cape_red') return capeOriginal;
+      if (!capeMats[cape.id]) {
+        var mat = capeOriginal.clone(); mat.map = null; mat.color = new THREE.Color(cape.color).convertSRGBToLinear(); mat.needsUpdate = true;
+        capeMats[cape.id] = mat;
       }
+      return capeMats[cape.id];
+    }
+
+    // Armoury pictures: each item is drawn in 3D in a corner of the game canvas and copied into a small image.
+    // (Drawing on the game's own canvas keeps the colours exactly as they look in the game.)
+    var THUMB = 160, thumbScene = new THREE.Scene(), thumbCam = new THREE.PerspectiveCamera(28, 1, 0.05, 60);
+    thumbScene.background = new THREE.Color(0xf6ead0);
+    thumbScene.add(new THREE.HemisphereLight(0xfffaf0, 0x8d7652, 0.8));
+    var thumbSun = new THREE.DirectionalLight(0xfff1dc, 1.0); thumbSun.position.set(2.5, 4, 3.5); thumbScene.add(thumbSun);
+    var thumbBox = new THREE.Box3(), thumbSphere = new THREE.Sphere(), thumbPics = {}, thumbCopies = {};
+    function thumbFrame(obj, pitch, fill) {
+      obj.updateMatrixWorld(true);
+      thumbBox.setFromObject(obj).getBoundingSphere(thumbSphere);
+      var d = thumbSphere.radius / Math.sin(THREE.MathUtils.degToRad(thumbCam.fov / 2)) * (fill || 1);
+      thumbCam.position.set(thumbSphere.center.x, thumbSphere.center.y + d * Math.sin(pitch), thumbSphere.center.z + d * Math.cos(pitch));
+      thumbCam.lookAt(thumbSphere.center);
+    }
+    function thumbShot() {
+      var size = new THREE.Vector2(), cv = renderer.domElement, px = Math.round(THUMB * renderer.getPixelRatio());
+      renderer.getSize(size);
+      if (cv.width < px || cv.height < px) return null;
+      renderer.setViewport(0, 0, THUMB, THUMB); renderer.setScissor(0, 0, THUMB, THUMB); renderer.setScissorTest(true);
+      renderer.render(thumbScene, thumbCam);
+      renderer.setScissorTest(false); renderer.setViewport(0, 0, size.x, size.y);
+      var c = document.createElement('canvas'); c.width = c.height = px;
+      c.getContext('2d').drawImage(cv, 0, cv.height - px, px, px, 0, 0, px, px);
+      return c.toDataURL('image/png');
+    }
+    function thumbItem(g) {
+      var o = thumbCopies[g.model];
+      if (!o) {
+        if (!got[g.model]) return null;
+        o = thumbCopies[g.model] = got[g.model].scene.clone(true);
+        o.position.set(0, 0, 0); o.scale.setScalar(1);
+        // weapons lean across the picture; shields turn a little to show they are solid
+        if (g.slot === 'sword') o.rotation.set(0.25, 0.5, -Math.PI / 4); else o.rotation.set(0.1, -0.55, 0);
+      }
+      thumbScene.add(o); thumbFrame(o, 0.15, g.slot === 'sword' ? 0.72 : 0.9);
+      var pic = thumbShot(); thumbScene.remove(o);
+      return pic;
+    }
+    function thumbCape(g) {
+      // the Knight himself, seen from behind so the cape shows
+      var parent = knightRoot.parent, pos = knightRoot.position.clone(), rot = knightRoot.rotation.clone(), sc = knightRoot.scale.clone();
+      var was = capeMesh ? capeMesh.material : null;
+      if (capeMesh) capeMesh.material = capeMaterial(g);
+      knightRoot.position.set(0, 0, 0); knightRoot.rotation.set(0, Math.PI + 0.4, 0); knightRoot.scale.setScalar(1);
+      knight.mixer.update(0); thumbScene.add(knightRoot);
+      thumbCam.position.set(0, 2.1, 5.3); thumbCam.lookAt(0, 1.0, 0);
+      var pic;
+      try { pic = thumbShot(); } finally {
+        if (parent) parent.add(knightRoot); else thumbScene.remove(knightRoot);
+        knightRoot.position.copy(pos); knightRoot.rotation.copy(rot); knightRoot.scale.copy(sc);
+        if (capeMesh) capeMesh.material = was;
+      }
+      return pic;
+    }
+    // A picture (data URL) of one Armoury item. Capes are shown on the Knight, with what he carries now.
+    World.gearPicture = function (id, gear) {
+      var g = KMA.gearById(id); if (!g) return null;
+      var key = g.slot === 'cape' ? g.id + '|' + gear.sword + '|' + gear.shield : g.id;
+      if (!thumbPics[key]) {
+        try { thumbPics[key] = g.slot === 'cape' ? thumbCape(g) : thumbItem(g); } catch (e) { thumbPics[key] = null; }
+      }
+      return thumbPics[key];
     };
 
     // ---------- the foes: skeleton minion, a Captain for each stage, the Skeleton King and a training target
@@ -845,6 +912,11 @@
       top = tb.bottom;
       return { vw: w, vh: Math.max(120, bb.top - top), top: top, w: w, h: h };
     }
+    if (!$('armouryScreen').classList.contains('hidden')) { // keep the Knight in the space beside or above the Armoury card
+      var ac = document.querySelector('.armoury-card').getBoundingClientRect();
+      if (ac.left > w * 0.4) return { vw: Math.max(200, ac.left - 8), vh: h, top: 0, w: w, h: h };
+      return { vw: w, vh: Math.max(160, ac.top - 4), top: 0, w: w, h: h };
+    }
     vh = h - top;
     if (!panel.classList.contains('hidden')) {
       var r = panel.getBoundingClientRect();
@@ -1296,23 +1368,27 @@
     mode = 'armoury';
     hideScreens();
     World.reset();
-    World.snapCamera();
     renderArmoury();
     show('armouryScreen');
+    World.resize();
+    World.snapCamera();
   }
   function renderArmoury() {
     var list = $('armouryList'), names = { cape: 'Capes', shield: 'Shields', sword: 'Weapons' };
     list.innerHTML = '';
     KMA.SLOTS.forEach(function (slot) {
       var h = document.createElement('h3'); h.textContent = names[slot]; list.appendChild(h);
-      var row = document.createElement('div'); row.className = 'gear-row'; list.appendChild(row);
+      var row = document.createElement('div'); row.className = 'gear-row' + (World.ok ? ' pics' : ''); list.appendChild(row);
       KMA.GEAR.filter(function (g) { return g.slot === slot; }).forEach(function (g) {
         var earned = KMA.gearEarned(progress, g), on = progress.gear[slot] === g.id;
         var btn = document.createElement('button');
         btn.className = 'gear' + (earned ? '' : ' locked') + (on ? ' on' : '');
         btn.setAttribute('data-gear', g.id);
-        btn.innerHTML = (g.color ? '<span class="swatch" style="background:#' + ('00000' + g.color.toString(16)).slice(-6) + '"></span>' : '') +
-          '<span class="gname">' + (earned ? '' : '🔒 ') + g.name + (on ? ' ✓' : '') + '</span><span class="how">' + g.how + '</span>';
+        var pic = World.ok ? World.gearPicture(g.id, progress.gear) : null;
+        if (pic) btn.classList.add('pic');
+        btn.innerHTML = (pic ? '<img class="gimg" alt="" src="' + pic + '">' : '') +
+          (g.color && !pic ? '<span class="swatch" style="background:#' + ('00000' + g.color.toString(16)).slice(-6) + '"></span>' : '') +
+          '<span class="gtext"><span class="gname">' + (earned ? '' : '🔒 ') + g.name + (on ? ' ✓' : '') + '</span><span class="how">' + g.how + '</span></span>';
         btn.setAttribute('aria-pressed', on ? 'true' : 'false');
         if (!earned) btn.setAttribute('aria-disabled', 'true');
         btn.addEventListener('click', function () {

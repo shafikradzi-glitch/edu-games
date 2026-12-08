@@ -284,6 +284,14 @@ body[data-stage="night"] .card, body[data-stage="graveyard"] .card { border-colo
 .gear.on { background: #fff3c9; border-color: #b8862b; border-width: 3px; }
 .gear.locked { background: #eee8d8; border-color: #c4baa2; cursor: default; }
 .gear.locked .gname { color: #6b6150; }
+.gear .gtext { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* 3D pictures of the items */
+.gear.pic { align-items: stretch; padding: 6px 6px 8px; gap: 5px; }
+.gear .gimg { width: 100%; max-width: 128px; aspect-ratio: 1; height: auto; margin: 0 auto; border-radius: 10px; border: 1px solid rgba(122,75,18,.25); display: block; }
+.gear.pic .gtext { padding: 0 3px; }
+.gear.locked .gimg { filter: saturate(.7) brightness(.95); opacity: .85; }
+.gear.on .gimg { box-shadow: 0 0 0 3px #e0a82e; }
+@media (max-width: 560px) { .gear-row.pics { grid-template-columns: 1fr 1fr 1fr; } .gear .how { font-size: 12px; } .gear .gname { font-size: 14px; } }
 .unlocks { list-style: none; padding: 0; margin: 6px 0; font-weight: 800; color: #2f7a3e; font-size: 16px; }
 .unlocks li { margin: 3px 0; }
 .lv-stars { font-size: 15px !important; color: #8a6420; font-weight: 700; }

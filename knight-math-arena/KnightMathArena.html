@@ -294,6 +294,14 @@ body[data-stage="night"] .card, body[data-stage="graveyard"] .card { border-colo
 .gear.on { background: #fff3c9; border-color: #b8862b; border-width: 3px; }
 .gear.locked { background: #eee8d8; border-color: #c4baa2; cursor: default; }
 .gear.locked .gname { color: #6b6150; }
+.gear .gtext { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* 3D pictures of the items */
+.gear.pic { align-items: stretch; padding: 6px 6px 8px; gap: 5px; }
+.gear .gimg { width: 100%; max-width: 128px; aspect-ratio: 1; height: auto; margin: 0 auto; border-radius: 10px; border: 1px solid rgba(122,75,18,.25); display: block; }
+.gear.pic .gtext { padding: 0 3px; }
+.gear.locked .gimg { filter: saturate(.7) brightness(.95); opacity: .85; }
+.gear.on .gimg { box-shadow: 0 0 0 3px #e0a82e; }
+@media (max-width: 560px) { .gear-row.pics { grid-template-columns: 1fr 1fr 1fr; } .gear .how { font-size: 12px; } .gear .gname { font-size: 14px; } }
 .unlocks { list-style: none; padding: 0; margin: 6px 0; font-weight: 800; color: #2f7a3e; font-size: 16px; }
 .unlocks li { margin: 3px 0; }
 .lv-stars { font-size: 15px !important; color: #8a6420; font-weight: 700; }
@@ -5674,7 +5682,7 @@ var KMA_WORLD = (function () {
     knightStrike: function () { return wait(1.2); },
     skeletonStrike: function () { return wait(1.0); },
     skeletonLeave: function () { return wait(0.4); },
-    reset: function () {}, victory: function () {}, defeat: function () {}, equip: function () {},
+    reset: function () {}, victory: function () {}, defeat: function () {}, equip: function () {}, gearPicture: function () { return null; },
     setStage: function (i) { World.stage = i; }, snapCamera: function () {},
     showMap: function () {}, mapPlace: function () {}, mapWalk: function () { return wait(2.4); }, mapScreen: function () { return null; }, mapKnightScreen: function () { return null; },
     update: function () {}, render: function () {}, resize: function () {}
@@ -5864,13 +5872,80 @@ var KMA_WORLD = (function () {
         slot.children.slice().forEach(function (c) { slot.remove(c); });
         var m = held(pair[1].model); if (m) slot.add(m);
       });
-      if (capeMesh && cape) {
-        if (cape.id === 'cape_red') capeMesh.material = capeOriginal;
-        else {
-          var mat = capeOriginal.clone(); mat.map = null; mat.color = new THREE.Color(cape.color); mat.needsUpdate = true;
-          capeMesh.material = mat;
-        }
+      if (capeMesh && cape) capeMesh.material = capeMaterial(cape);
+    };
+    var capeMats = {};
+    function capeMaterial(cape) {
+      if (cape.id === 'cape_red') return capeOriginal;
+      if (!capeMats[cape.id]) {
+        var mat = capeOriginal.clone(); mat.map = null; mat.color = new THREE.Color(cape.color).convertSRGBToLinear(); mat.needsUpdate = true;
+        capeMats[cape.id] = mat;
       }
+      return capeMats[cape.id];
+    }
+
+    // Armoury pictures: each item is drawn in 3D in a corner of the game canvas and copied into a small image.
+    // (Drawing on the game's own canvas keeps the colours exactly as they look in the game.)
+    var THUMB = 160, thumbScene = new THREE.Scene(), thumbCam = new THREE.PerspectiveCamera(28, 1, 0.05, 60);
+    thumbScene.background = new THREE.Color(0xf6ead0);
+    thumbScene.add(new THREE.HemisphereLight(0xfffaf0, 0x8d7652, 0.8));
+    var thumbSun = new THREE.DirectionalLight(0xfff1dc, 1.0); thumbSun.position.set(2.5, 4, 3.5); thumbScene.add(thumbSun);
+    var thumbBox = new THREE.Box3(), thumbSphere = new THREE.Sphere(), thumbPics = {}, thumbCopies = {};
+    function thumbFrame(obj, pitch, fill) {
+      obj.updateMatrixWorld(true);
+      thumbBox.setFromObject(obj).getBoundingSphere(thumbSphere);
+      var d = thumbSphere.radius / Math.sin(THREE.MathUtils.degToRad(thumbCam.fov / 2)) * (fill || 1);
+      thumbCam.position.set(thumbSphere.center.x, thumbSphere.center.y + d * Math.sin(pitch), thumbSphere.center.z + d * Math.cos(pitch));
+      thumbCam.lookAt(thumbSphere.center);
+    }
+    function thumbShot() {
+      var size = new THREE.Vector2(), cv = renderer.domElement, px = Math.round(THUMB * renderer.getPixelRatio());
+      renderer.getSize(size);
+      if (cv.width < px || cv.height < px) return null;
+      renderer.setViewport(0, 0, THUMB, THUMB); renderer.setScissor(0, 0, THUMB, THUMB); renderer.setScissorTest(true);
+      renderer.render(thumbScene, thumbCam);
+      renderer.setScissorTest(false); renderer.setViewport(0, 0, size.x, size.y);
+      var c = document.createElement('canvas'); c.width = c.height = px;
+      c.getContext('2d').drawImage(cv, 0, cv.height - px, px, px, 0, 0, px, px);
+      return c.toDataURL('image/png');
+    }
+    function thumbItem(g) {
+      var o = thumbCopies[g.model];
+      if (!o) {
+        if (!got[g.model]) return null;
+        o = thumbCopies[g.model] = got[g.model].scene.clone(true);
+        o.position.set(0, 0, 0); o.scale.setScalar(1);
+        // weapons lean across the picture; shields turn a little to show they are solid
+        if (g.slot === 'sword') o.rotation.set(0.25, 0.5, -Math.PI / 4); else o.rotation.set(0.1, -0.55, 0);
+      }
+      thumbScene.add(o); thumbFrame(o, 0.15, g.slot === 'sword' ? 0.72 : 0.9);
+      var pic = thumbShot(); thumbScene.remove(o);
+      return pic;
+    }
+    function thumbCape(g) {
+      // the Knight himself, seen from behind so the cape shows
+      var parent = knightRoot.parent, pos = knightRoot.position.clone(), rot = knightRoot.rotation.clone(), sc = knightRoot.scale.clone();
+      var was = capeMesh ? capeMesh.material : null;
+      if (capeMesh) capeMesh.material = capeMaterial(g);
+      knightRoot.position.set(0, 0, 0); knightRoot.rotation.set(0, Math.PI + 0.4, 0); knightRoot.scale.setScalar(1);
+      knight.mixer.update(0); thumbScene.add(knightRoot);
+      thumbCam.position.set(0, 2.1, 5.3); thumbCam.lookAt(0, 1.0, 0);
+      var pic;
+      try { pic = thumbShot(); } finally {
+        if (parent) parent.add(knightRoot); else thumbScene.remove(knightRoot);
+        knightRoot.position.copy(pos); knightRoot.rotation.copy(rot); knightRoot.scale.copy(sc);
+        if (capeMesh) capeMesh.material = was;
+      }
+      return pic;
+    }
+    // A picture (data URL) of one Armoury item. Capes are shown on the Knight, with what he carries now.
+    World.gearPicture = function (id, gear) {
+      var g = KMA.gearById(id); if (!g) return null;
+      var key = g.slot === 'cape' ? g.id + '|' + gear.sword + '|' + gear.shield : g.id;
+      if (!thumbPics[key]) {
+        try { thumbPics[key] = g.slot === 'cape' ? thumbCape(g) : thumbItem(g); } catch (e) { thumbPics[key] = null; }
+      }
+      return thumbPics[key];
     };
 
     // ---------- the foes: skeleton minion, a Captain for each stage, the Skeleton King and a training target
@@ -6428,6 +6503,11 @@ var KMA_WORLD = (function () {
       top = tb.bottom;
       return { vw: w, vh: Math.max(120, bb.top - top), top: top, w: w, h: h };
     }
+    if (!$('armouryScreen').classList.contains('hidden')) { // keep the Knight in the space beside or above the Armoury card
+      var ac = document.querySelector('.armoury-card').getBoundingClientRect();
+      if (ac.left > w * 0.4) return { vw: Math.max(200, ac.left - 8), vh: h, top: 0, w: w, h: h };
+      return { vw: w, vh: Math.max(160, ac.top - 4), top: 0, w: w, h: h };
+    }
     vh = h - top;
     if (!panel.classList.contains('hidden')) {
       var r = panel.getBoundingClientRect();
@@ -6879,23 +6959,27 @@ var KMA_WORLD = (function () {
     mode = 'armoury';
     hideScreens();
     World.reset();
-    World.snapCamera();
     renderArmoury();
     show('armouryScreen');
+    World.resize();
+    World.snapCamera();
   }
   function renderArmoury() {
     var list = $('armouryList'), names = { cape: 'Capes', shield: 'Shields', sword: 'Weapons' };
     list.innerHTML = '';
     KMA.SLOTS.forEach(function (slot) {
       var h = document.createElement('h3'); h.textContent = names[slot]; list.appendChild(h);
-      var row = document.createElement('div'); row.className = 'gear-row'; list.appendChild(row);
+      var row = document.createElement('div'); row.className = 'gear-row' + (World.ok ? ' pics' : ''); list.appendChild(row);
       KMA.GEAR.filter(function (g) { return g.slot === slot; }).forEach(function (g) {
         var earned = KMA.gearEarned(progress, g), on = progress.gear[slot] === g.id;
         var btn = document.createElement('button');
         btn.className = 'gear' + (earned ? '' : ' locked') + (on ? ' on' : '');
         btn.setAttribute('data-gear', g.id);
-        btn.innerHTML = (g.color ? '<span class="swatch" style="background:#' + ('00000' + g.color.toString(16)).slice(-6) + '"></span>' : '') +
-          '<span class="gname">' + (earned ? '' : '🔒 ') + g.name + (on ? ' ✓' : '') + '</span><span class="how">' + g.how + '</span>';
+        var pic = World.ok ? World.gearPicture(g.id, progress.gear) : null;
+        if (pic) btn.classList.add('pic');
+        btn.innerHTML = (pic ? '<img class="gimg" alt="" src="' + pic + '">' : '') +
+          (g.color && !pic ? '<span class="swatch" style="background:#' + ('00000' + g.color.toString(16)).slice(-6) + '"></span>' : '') +
+          '<span class="gtext"><span class="gname">' + (earned ? '' : '🔒 ') + g.name + (on ? ' ✓' : '') + '</span><span class="how">' + g.how + '</span></span>';
         btn.setAttribute('aria-pressed', on ? 'true' : 'false');
         if (!earned) btn.setAttribute('aria-disabled', 'true');
         btn.addEventListener('click', function () {
@@ -7885,10 +7969,54 @@ var KMA_WORLD = (function () {
     Wd.equip({ cape: 'cape_blue', shield: 'shield_spikes', sword: 'axe' });
     var hd = D.held();
     check('3D: the Armoury changes the Knight\'s weapon, shield and cape', hd.sword === D.heldModel('g_axe') && hd.shield === D.heldModel('g_shield_spikes') &&
-      hd.cape && hd.cape.material.color.getHex() === 0x2563c9 && !hd.cape.material.map);
+      hd.cape && hd.cape.material.color.getHex() === new D.THREE.Color(0x2563c9).convertSRGBToLinear().getHex() && !hd.cape.material.map);
     Wd.equip({ cape: 'cape_red', shield: 'shield_badge', sword: 'sword_knight' });
     hd = D.held();
     check('3D: the starter gear comes back', hd.sword === D.heldModel('sword') && !!hd.cape.material.map);
+
+    // Armoury pictures: every item is drawn in 3D, and drawing them leaves the Knight as he was
+    var kParent = D.knight.parent, kPos = D.knight.position.clone(), kRot = D.knight.rotation.y, capeMat = hd.cape.material;
+    var picGear = { cape: 'cape_red', shield: 'shield_badge', sword: 'sword_knight' }, pics = {};
+    KMA.GEAR.forEach(function (g) { pics[g.id] = Wd.gearPicture(g.id, picGear); });
+    var noPic = KMA.GEAR.filter(function (g) { return !/^data:image\/png/.test(pics[g.id] || ''); }).map(function (g) { return g.id; });
+    check('Armoury 3D: every item has a 3D picture', noPic.length === 0, noPic.join(','));
+    check('Armoury 3D: drawing the pictures leaves the Knight in place, with his own cape', D.knight.parent === kParent &&
+      D.knight.position.distanceTo(kPos) < 1e-6 && Math.abs(D.knight.rotation.y - kRot) < 1e-6 && hd.cape.material === capeMat);
+    // a picture shows something: many pixels differ from the plain background, and the capes really differ in colour
+    async function picStats(src) {
+      var im = new Image(); im.src = src;
+      await new Promise(function (r) { im.onload = r; im.onerror = r; });
+      var cv = document.createElement('canvas'); cv.width = cv.height = 48;
+      var cx = cv.getContext('2d'); cx.drawImage(im, 0, 0, 48, 48);
+      var d = cx.getImageData(0, 0, 48, 48).data, bg = [d[0], d[1], d[2]], busy = 0, sum = [0, 0, 0];
+      for (var q = 0; q < d.length; q += 4) {
+        if (Math.abs(d[q] - bg[0]) + Math.abs(d[q + 1] - bg[1]) + Math.abs(d[q + 2] - bg[2]) > 40) busy++;
+        sum[0] += d[q]; sum[1] += d[q + 1]; sum[2] += d[q + 2];
+      }
+      return { busy: busy / (48 * 48), avg: sum.map(function (v) { return v / (48 * 48); }) };
+    }
+    var empty = [], stats = {};
+    for (var gi = 0; gi < KMA.GEAR.length; gi++) {
+      var gg = KMA.GEAR[gi]; if (!pics[gg.id]) continue;
+      stats[gg.id] = await picStats(pics[gg.id]);
+      if (stats[gg.id].busy < 0.04) empty.push(gg.id + ' ' + stats[gg.id].busy.toFixed(3));
+    }
+    check('Armoury 3D: each picture shows its item, not an empty box', empty.length === 0, empty.join(', '));
+    var sg = stats.cape_green, sb = stats.cape_blue, sr = stats.cape_red;
+    // the Armoury screen itself: pictures in the cards, the Knight in view beside or above the card
+    var savedP = app.progress, ap = KMA.newProgress(); ap.tutorial = true; app.progress = ap;
+    app.showArmoury(); await run(0.3);
+    var listBox = $('armouryList').getBoundingClientRect(), gimgs = document.querySelectorAll('#armouryList .gear .gimg');
+    check('Armoury 3D: each item shows its 3D picture, fitting in its card', gimgs.length === KMA.GEAR.length &&
+      Array.prototype.every.call(gimgs, function (im) { var r = im.getBoundingClientRect(), b = im.parentNode.getBoundingClientRect(); return r.width >= 56 && r.left >= b.left - 1 && r.right <= b.right + 1 && r.right <= listBox.right + 1; }),
+      gimgs.length + ' pictures');
+    var kv = D.knight.position.clone(); kv.y += 1.1; kv.project(D.camera);
+    var ks = { x: (kv.x + 1) / 2 * innerWidth, y: (1 - kv.y) / 2 * innerHeight }, acr = document.querySelector('.armoury-card').getBoundingClientRect();
+    check('Armoury 3D: the Knight stands in view, not hidden behind the card', ks.x > 0 && ks.x < innerWidth && ks.y > 0 && ks.y < innerHeight &&
+      !(ks.x > acr.left && ks.x < acr.right && ks.y > acr.top && ks.y < acr.bottom), Math.round(ks.x) + ',' + Math.round(ks.y));
+    app.progress = savedP; app.goToMenu();
+    check('Armoury 3D: the cape pictures show each cape\'s colour', !!(sg && sb && sr) && sg.avg[1] > sb.avg[1] - 1 && sb.avg[2] > sg.avg[2] && sr.avg[0] > sb.avg[0],
+      sg && sb && sr ? JSON.stringify([sr.avg, sg.avg, sb.avg].map(function (a) { return a.map(Math.round); })) : 'missing');
 
     // training target
     app.startTutorial(); await run(0.5);

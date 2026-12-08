@@ -668,10 +668,54 @@
     Wd.equip({ cape: 'cape_blue', shield: 'shield_spikes', sword: 'axe' });
     var hd = D.held();
     check('3D: the Armoury changes the Knight\'s weapon, shield and cape', hd.sword === D.heldModel('g_axe') && hd.shield === D.heldModel('g_shield_spikes') &&
-      hd.cape && hd.cape.material.color.getHex() === 0x2563c9 && !hd.cape.material.map);
+      hd.cape && hd.cape.material.color.getHex() === new D.THREE.Color(0x2563c9).convertSRGBToLinear().getHex() && !hd.cape.material.map);
     Wd.equip({ cape: 'cape_red', shield: 'shield_badge', sword: 'sword_knight' });
     hd = D.held();
     check('3D: the starter gear comes back', hd.sword === D.heldModel('sword') && !!hd.cape.material.map);
+
+    // Armoury pictures: every item is drawn in 3D, and drawing them leaves the Knight as he was
+    var kParent = D.knight.parent, kPos = D.knight.position.clone(), kRot = D.knight.rotation.y, capeMat = hd.cape.material;
+    var picGear = { cape: 'cape_red', shield: 'shield_badge', sword: 'sword_knight' }, pics = {};
+    KMA.GEAR.forEach(function (g) { pics[g.id] = Wd.gearPicture(g.id, picGear); });
+    var noPic = KMA.GEAR.filter(function (g) { return !/^data:image\/png/.test(pics[g.id] || ''); }).map(function (g) { return g.id; });
+    check('Armoury 3D: every item has a 3D picture', noPic.length === 0, noPic.join(','));
+    check('Armoury 3D: drawing the pictures leaves the Knight in place, with his own cape', D.knight.parent === kParent &&
+      D.knight.position.distanceTo(kPos) < 1e-6 && Math.abs(D.knight.rotation.y - kRot) < 1e-6 && hd.cape.material === capeMat);
+    // a picture shows something: many pixels differ from the plain background, and the capes really differ in colour
+    async function picStats(src) {
+      var im = new Image(); im.src = src;
+      await new Promise(function (r) { im.onload = r; im.onerror = r; });
+      var cv = document.createElement('canvas'); cv.width = cv.height = 48;
+      var cx = cv.getContext('2d'); cx.drawImage(im, 0, 0, 48, 48);
+      var d = cx.getImageData(0, 0, 48, 48).data, bg = [d[0], d[1], d[2]], busy = 0, sum = [0, 0, 0];
+      for (var q = 0; q < d.length; q += 4) {
+        if (Math.abs(d[q] - bg[0]) + Math.abs(d[q + 1] - bg[1]) + Math.abs(d[q + 2] - bg[2]) > 40) busy++;
+        sum[0] += d[q]; sum[1] += d[q + 1]; sum[2] += d[q + 2];
+      }
+      return { busy: busy / (48 * 48), avg: sum.map(function (v) { return v / (48 * 48); }) };
+    }
+    var empty = [], stats = {};
+    for (var gi = 0; gi < KMA.GEAR.length; gi++) {
+      var gg = KMA.GEAR[gi]; if (!pics[gg.id]) continue;
+      stats[gg.id] = await picStats(pics[gg.id]);
+      if (stats[gg.id].busy < 0.04) empty.push(gg.id + ' ' + stats[gg.id].busy.toFixed(3));
+    }
+    check('Armoury 3D: each picture shows its item, not an empty box', empty.length === 0, empty.join(', '));
+    var sg = stats.cape_green, sb = stats.cape_blue, sr = stats.cape_red;
+    // the Armoury screen itself: pictures in the cards, the Knight in view beside or above the card
+    var savedP = app.progress, ap = KMA.newProgress(); ap.tutorial = true; app.progress = ap;
+    app.showArmoury(); await run(0.3);
+    var listBox = $('armouryList').getBoundingClientRect(), gimgs = document.querySelectorAll('#armouryList .gear .gimg');
+    check('Armoury 3D: each item shows its 3D picture, fitting in its card', gimgs.length === KMA.GEAR.length &&
+      Array.prototype.every.call(gimgs, function (im) { var r = im.getBoundingClientRect(), b = im.parentNode.getBoundingClientRect(); return r.width >= 56 && r.left >= b.left - 1 && r.right <= b.right + 1 && r.right <= listBox.right + 1; }),
+      gimgs.length + ' pictures');
+    var kv = D.knight.position.clone(); kv.y += 1.1; kv.project(D.camera);
+    var ks = { x: (kv.x + 1) / 2 * innerWidth, y: (1 - kv.y) / 2 * innerHeight }, acr = document.querySelector('.armoury-card').getBoundingClientRect();
+    check('Armoury 3D: the Knight stands in view, not hidden behind the card', ks.x > 0 && ks.x < innerWidth && ks.y > 0 && ks.y < innerHeight &&
+      !(ks.x > acr.left && ks.x < acr.right && ks.y > acr.top && ks.y < acr.bottom), Math.round(ks.x) + ',' + Math.round(ks.y));
+    app.progress = savedP; app.goToMenu();
+    check('Armoury 3D: the cape pictures show each cape\'s colour', !!(sg && sb && sr) && sg.avg[1] > sb.avg[1] - 1 && sb.avg[2] > sg.avg[2] && sr.avg[0] > sb.avg[0],
+      sg && sb && sr ? JSON.stringify([sr.avg, sg.avg, sb.avg].map(function (a) { return a.map(Math.round); })) : 'missing');
 
     // training target
     app.startTutorial(); await run(0.5);

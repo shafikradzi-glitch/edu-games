@@ -99,7 +99,12 @@
       <div class="kicker">Kingdom map</div>
       <h2>Choose a stage</h2>
       <p id="mapStars" class="map-stars">★ 0 / 18 stars</p>
-      <div id="mapList" class="map-list"></div>
+      <div id="mapWorld" class="map-world">
+        <svg id="mapArt" viewBox="0 0 360 240" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div id="mapList" class="map-pins"></div>
+        <div id="mapKnight" class="map-knight" aria-hidden="true"></div>
+      </div>
+      <p id="mapInfo" class="map-info" aria-live="polite"></p>
       <div class="btn-row">
         <button id="btn-map-back" class="btn secondary">Back</button>
         <button id="btn-armoury" class="btn primary">&#128737; Armoury</button>

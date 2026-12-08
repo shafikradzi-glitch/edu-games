@@ -362,7 +362,18 @@
     var pins = document.querySelectorAll('.stage-pin');
     check('Map: only stage 1 is open; the others say how to open them', !pins[0].classList.contains('locked') &&
       Array.prototype.slice.call(pins, 1).every(function (p) { return p.classList.contains('locked') && /Clear/.test(p.textContent); }));
+    var art = $('mapArt');
+    check('Map: a plan of the kingdom with six areas joined by one road', art.querySelectorAll('.area').length === 6 && !!art.querySelector('.road') && art.querySelectorAll('.trail').length === 6);
+    function knightFoot() { var r = $('mapKnight').getBoundingClientRect(); return { x: (r.left + r.right) / 2, y: r.bottom }; }
+    function pinCentre(i) { var r = document.querySelectorAll('.stage-pin')[i].getBoundingClientRect(); return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }; }
+    function near(a, b, d) { return Math.abs(a.x - b.x) < d && Math.abs(a.y - b.y) < d; }
+    check('Map: the Knight stands on stage 1 at the start', app.mapAt() === 0 && $('mapKnight').getAttribute('data-at') === '0' && near(knightFoot(), pinCentre(0), 40));
+    var labels = Array.prototype.map.call(document.querySelectorAll('.stage-pin .label'), function (l) { return l; });
+    var clash = [];
+    labels.forEach(function (a, i) { labels.forEach(function (b, j) { if (i < j && overlaps(a, b)) clash.push(i + 1 + '/' + (j + 1)); }); });
+    check('Map: the plan, stage names and the Knight fit on screen without overlapping', rectOk($('mapWorld')) && labels.every(rectOk) && rectOk($('mapKnight')) && clash.length === 0, clash.join(' '));
     pins[3].click();
+    check('Map: tapping a locked stage says how to open it', /Clear Old Bridge/.test($('mapInfo').textContent));
     check('Map: a locked stage does not start', app.visible('mapScreen') && app.mode === 'map');
     check('Map: stage buttons fit on screen', Array.prototype.every.call(pins, function (p) { var r = p.getBoundingClientRect(); return r.height >= 44 && r.right <= innerWidth + 1; }) && rectOk($('btn-armoury')));
     $('btn-map-back').click();
@@ -504,6 +515,15 @@
     check('Stage clear: says what was unlocked (next stage and a cape)', /Village Square/.test($('endUnlocks').textContent) && /Forest green cape/.test($('endUnlocks').textContent), $('endUnlocks').textContent);
     check('Stage clear: progress saved', app.progress.unlocked === 2 && app.progress.stars[0] === 3 && app.progress.bosses[0] && app.progress.best[0] === G.score);
     $('btn-end-map').click();
+    check('Walk: back on the map the Knight starts at the stage he cleared', app.mapAt() === 0 && document.querySelector('.stage-pin[data-stage="1"]').classList.contains('waiting'));
+    await run(1.5);
+    var mid = knightFoot(), p0 = pinCentre(0), p1 = pinCentre(1);
+    check('Walk: the Knight marches along the road toward the next area', $('mapKnight').classList.contains('walking') && $('mapKnight').getAttribute('data-at') === 'road' &&
+      !near(mid, p0, 12) && !near(mid, p1, 12) && mid.x > Math.min(p0.x, p1.x) - 30 && mid.x < Math.max(p0.x, p1.x) + 30);
+    await run(2.5);
+    check('Walk: he arrives at Village Square, which opens, and the road behind him turns gold', app.mapAt() === 1 && !$('mapKnight').classList.contains('walking') &&
+      near(knightFoot(), pinCentre(1), 40) && $('mapArt').querySelector('.trail[data-seg="0"]').classList.contains('done') &&
+      document.querySelector('.stage-pin[data-stage="1"]').classList.contains('arrive') && /Village Square/.test($('mapInfo').textContent));
     pins = document.querySelectorAll('.stage-pin');
     check('Map: stage 1 shows ★★★ and its Captain badge; stage 2 is open', /★★★/.test(pins[0].textContent) && /🛡/.test(pins[0].textContent) && !pins[1].classList.contains('locked') && pins[2].classList.contains('locked'));
     // the Armoury after one stage: the green cape is earned, the golden one is not yet
@@ -543,6 +563,8 @@
     // the Armoury
     app.showMap();
     check('Map: shows 17 / 18 stars and a crown for the King', /17 \/ 18/.test($('mapStars').textContent) && /👑/.test(document.querySelectorAll('.stage-pin')[5].textContent));
+    await run(4);
+    check('Walk: after the King the Knight marches to the throne', app.mapAt() === 6 && $('mapArt').querySelectorAll('.trail.done').length === 6 && /throne/.test($('mapInfo').textContent));
     $('btn-armoury').click();
     check('Armoury: everything is earned after a near-perfect run', document.querySelectorAll('#armouryList .gear.locked').length === 0);
     document.querySelector('[data-gear="cape_gold"]').click();

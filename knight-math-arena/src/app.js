@@ -968,7 +968,7 @@
     if (!force && !KMA.stageOpen(progress, i)) return false;
     Sound.init();
     resetRun();
-    mode = 'stage';
+    mode = 'stage'; mapAt = i; mapWalk = null;
     game.relaxed = settings.relaxed;
     game.paused = false;
     game.startStage(i);
@@ -993,6 +993,22 @@
     show('intro');
   }
 
+  // ---------------------------------------------------------------- the kingdom map
+  // A top-down plan of the kingdom: six areas joined by one road. The Knight stands on the
+  // stage he last fought at, and after a stage is cleared he marches along the road to the next.
+  var MAP_LAYOUTS = {
+    wide: { w: 360, h: 240, pts: [[50, 192], [137, 154], [223, 196], [310, 150], [238, 82], [115, 72], [36, 36]] },
+    strip: { w: 480, h: 196, pts: [[48, 128], [128, 62], [208, 128], [288, 62], [368, 128], [420, 58], [462, 150]] },
+    tall: { w: 240, h: 360, pts: [[58, 318], [172, 278], [72, 222], [174, 168], [68, 114], [166, 62], [48, 22]] }
+  };
+  var mapAt = -1;          // where the Knight stands: a stage index, or 6 for the throne after the King
+  var mapWalk = null;      // { from, to } set when a stage is won; the walk plays on the next map visit
+  var mapLayout = null, mapSegs = [];
+  var CAPE_CSS = {};
+  KMA.GEAR.forEach(function (g) { if (g.slot === 'cape') CAPE_CSS[g.id] = '#' + ('00000' + g.color.toString(16)).slice(-6); });
+
+  function restingSpot() { return progress.bosses[KMA.LEVELS.length - 1] ? KMA.LEVELS.length : Math.min(progress.unlocked, KMA.LEVELS.length) - 1; }
+
   function showMap() {
     resetRun();
     mode = 'map';
@@ -1003,11 +1019,103 @@
     hideScreens(); hide('hud'); hide('camCtrls'); hidePanel();
     World.snapCamera();
     document.body.setAttribute('data-stage', W.STAGES[st].theme);
-    renderMap();
+    if (mapAt < 0) mapAt = restingSpot();
+    var walk = mapWalk; mapWalk = null;
+    if (walk) mapAt = walk.from;
     show('mapScreen');
+    renderMap();
+    mapInfo(walk ? 'Stage clear! Your Knight marches on…' : 'Tap a stage to fight. Clear it and your Knight marches to the next one.');
+    if (walk) walkKnight(walk.from, walk.to);
   }
+
+  function mapInfo(t) { $('mapInfo').textContent = t; }
+
+  // Fit the plan into the space the card leaves, in a wide or tall layout.
+  function sizeMap() {
+    var world = $('mapWorld'), card = world.parentNode;
+    var tall = innerWidth < innerHeight * 0.95;
+    mapLayout = tall ? MAP_LAYOUTS.tall : innerHeight < 560 ? MAP_LAYOUTS.strip : MAP_LAYOUTS.wide;
+    var ratio = mapLayout.w / mapLayout.h;
+    world.style.width = '10px'; world.style.height = '10px';
+    var cs = getComputedStyle(card);
+    var innerW = card.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    var screen = $('mapScreen'), ss = getComputedStyle(screen);
+    var availH = screen.clientHeight - parseFloat(ss.paddingTop) - parseFloat(ss.paddingBottom) - (card.offsetHeight - 10) - 4;
+    var w = Math.max(150, Math.min(innerW, availH * ratio, 620));
+    world.style.width = Math.floor(w) + 'px';
+    world.style.height = Math.floor(w / ratio) + 'px';
+  }
+
+  function pct(p) { return { left: (p[0] / mapLayout.w * 100) + '%', top: (p[1] / mapLayout.h * 100) + '%' }; }
+
+  // One smooth curve per stretch of road (Catmull-Rom through the stage points).
+  function roadSegments(pts) {
+    var segs = [];
+    for (var i = 0; i < pts.length - 1; i++) {
+      var p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+      var c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+      var c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+      segs.push('M' + p1.join(' ') + ' C' + c1.join(' ') + ' ' + c2.join(' ') + ' ' + p2.join(' '));
+    }
+    return segs;
+  }
+
+  function scenery(theme, x, y) {
+    var s = '', g = function (dx, dy) { return 'translate(' + (x + dx) + ' ' + (y + dy) + ')'; };
+    var tree = function (dx, dy, r, c) { return '<g transform="' + g(dx, dy) + '"><rect x="-2" y="0" width="4" height="' + (r * 0.9) + '" fill="#7a5530"/><circle r="' + r + '" fill="' + c + '"/><circle cx="' + (-r * 0.3) + '" cy="' + (-r * 0.3) + '" r="' + (r * 0.45) + '" fill="#fff" opacity=".15"/></g>'; };
+    var house = function (dx, dy, c) { return '<g transform="' + g(dx, dy) + '"><rect x="-8" y="-6" width="16" height="12" fill="#f1dfb9" stroke="#8a6a3c"/><path d="M-11 -5 L0 -15 L11 -5 Z" fill="' + c + '" stroke="#6b3d22"/><rect x="-2" y="0" width="4" height="6" fill="#8a5a2c"/></g>'; };
+    var grave = function (dx, dy) { return '<g transform="' + g(dx, dy) + '"><path d="M-5 6 V-3 A5 5 0 0 1 5 -3 V6 Z" fill="#b8b8c4" stroke="#6d6d7c"/><path d="M0 -3 V3 M-2.5 -1 H2.5" stroke="#6d6d7c"/></g>'; };
+    var wall = function (dx, dy, w, broken) {
+      var t = '<g transform="' + g(dx, dy) + '"><rect x="' + (-w / 2) + '" y="-6" width="' + w + '" height="12" fill="#a9a49a" stroke="#6e685d"/>';
+      for (var k = -w / 2; k < w / 2 - 3; k += 6) if (!broken || k < 0) t += '<rect x="' + k + '" y="-10" width="4" height="4" fill="#a9a49a" stroke="#6e685d"/>';
+      return t + '</g>';
+    };
+    var tower = function (dx, dy, h, flag) {
+      return '<g transform="' + g(dx, dy) + '"><rect x="-6" y="' + (-h) + '" width="12" height="' + h + '" fill="#7d7891" stroke="#4b4760"/>' +
+        '<path d="M-8 ' + (-h) + ' L0 ' + (-h - 10) + ' L8 ' + (-h) + ' Z" fill="#5b3f8c"/>' +
+        (flag ? '<path d="M0 ' + (-h - 10) + ' V' + (-h - 19) + ' L7 ' + (-h - 16) + ' L0 ' + (-h - 13) + '" fill="' + flag + '" stroke="#3b2a55"/>' : '') +
+        '<rect x="-2" y="' + (-h + 4) + '" width="4" height="5" fill="#ffd36a"/></g>';
+    };
+    if (theme === 'forest') s += tree(-30, -20, 9, '#3f8f46') + tree(-42, 2, 8, '#2f7a3a') + tree(30, -18, 10, '#4aa24f') + tree(40, 4, 7, '#2f7a3a') + '<circle cx="' + (x + 22) + '" cy="' + (y + 16) + '" r="4" fill="#9a9a92"/>';
+    if (theme === 'village') s += house(-30, -14, '#c0503a') + house(30, -16, '#d2793a') + house(-38, 8, '#a8452f') + '<circle cx="' + (x + 36) + '" cy="' + (y + 8) + '" r="5" fill="#8fb4d8" stroke="#5b6f84"/>';
+    if (theme === 'river') s += '<path d="M' + (x - 14) + ' ' + (y - 46) + ' C' + (x - 2) + ' ' + (y - 16) + ' ' + (x + 6) + ' ' + (y + 10) + ' ' + (x + 20) + ' ' + (y + 46) + '" stroke="#5fa8dd" stroke-width="13" fill="none" stroke-linecap="round" opacity=".85"/>' +
+      '<rect x="' + (x - 14) + '" y="' + (y - 5) + '" width="28" height="10" rx="2" fill="#9b6b3a" stroke="#5e3d1d" transform="rotate(-20 ' + x + ' ' + y + ')"/>' + tree(-34, -14, 8, '#4aa24f') + tree(36, 12, 7, '#3f8f46');
+    if (theme === 'graveyard') s += grave(-28, -14) + grave(-40, 2) + grave(28, -16) + grave(40, 0) + '<path d="M' + (x - 22) + ' ' + (y + 18) + ' l2 -14 m0 6 l-5 -4 m5 2 l5 -6" stroke="#5a4a3a" stroke-width="2" fill="none"/>';
+    if (theme === 'castle') s += wall(-30, -14, 22, true) + wall(30, -12, 22, false) + '<circle cx="' + (x - 40) + '" cy="' + (y + 8) + '" r="4" fill="#9a9a92"/><circle cx="' + (x + 38) + '" cy="' + (y + 12) + '" r="3" fill="#9a9a92"/>';
+    if (theme === 'night') s += tower(-30, 2, 24, '#a083e0') + tower(30, 2, 28, '#a083e0') + wall(0, -18, 34, false);
+    return s;
+  }
+
+  var AREA_TINT = { forest: '#9fd08a', village: '#d9cf8e', river: '#a8d3c0', graveyard: '#b9b4c6', castle: '#c8c0ae', night: '#a89cc8' };
+
   function renderMap() {
-    $('mapStars').textContent = '★ ' + KMA.totalStars(progress) + ' / ' + KMA.LEVELS.length * 3 + ' stars';
+    sizeMap();
+    var L = mapLayout, pts = L.pts, n = KMA.LEVELS.length;
+    $('mapStars').textContent = '★ ' + KMA.totalStars(progress) + ' / ' + n * 3 + ' stars';
+    var walked = 0; while (walked < n && progress.bosses[walked]) walked++;
+    mapSegs = roadSegments(pts);
+    var svg = '<rect width="' + L.w + '" height="' + L.h + '" fill="#e9dcb0"/>' +
+      '<rect x="4" y="4" width="' + (L.w - 8) + '" height="' + (L.h - 8) + '" rx="10" fill="#cfe3a3" stroke="#a88a4e" stroke-width="2" stroke-dasharray="1 0"/>';
+    // the six areas, each in the colours of its stage
+    pts.slice(0, n).forEach(function (p, i) {
+      var th = W.STAGES[i].theme;
+      svg += '<g class="area" data-theme="' + th + '"><ellipse cx="' + p[0] + '" cy="' + p[1] + '" rx="50" ry="34" fill="' + AREA_TINT[th] + '" opacity=".9"/>' + scenery(th, p[0], p[1]) + '</g>';
+    });
+    // the road: all of it faint, the part already marched in gold
+    var road = mapSegs.join(' ');
+    svg += '<path class="road" d="' + road + '" fill="none" stroke="#a37b45" stroke-width="9" stroke-linecap="round"/>' +
+      '<path d="' + road + '" fill="none" stroke="#e8cf98" stroke-width="5" stroke-linecap="round"/>';
+    mapSegs.forEach(function (d, i) {
+      svg += '<path class="trail' + (i < walked ? ' done' : '') + '" data-seg="' + i + '" d="' + d + '" fill="none" stroke="#e0a82e" stroke-width="4" stroke-linecap="round"' + (i < walked ? '' : ' stroke-dasharray="0 999"') + '/>';
+    });
+    // the throne at the end of the road
+    var e = pts[n];
+    svg += '<g class="throne"><path d="M' + (e[0] - 9) + ' ' + (e[1] + 8) + ' V' + (e[1] - 6) + ' l4 4 5 -8 5 8 4 -4 V' + (e[1] + 8) + ' Z" fill="' + (walked >= n ? '#f2c94c' : '#c9c0aa') + '" stroke="#7a5a1a"/></g>';
+    // compass
+    svg += '<g transform="translate(' + (L.w - 22) + ' 24)" opacity=".7"><circle r="11" fill="#f5ecd0" stroke="#a88a4e"/><path d="M0 -9 L3 0 L0 9 L-3 0 Z" fill="#7a4b12"/><text y="-12" text-anchor="middle" font-size="8" font-weight="900" fill="#7a4b12">N</text></g>';
+    $('mapArt').setAttribute('viewBox', '0 0 ' + L.w + ' ' + L.h);
+    $('mapArt').innerHTML = svg;
+
     var list = $('mapList');
     list.innerHTML = '';
     KMA.LEVELS.forEach(function (lv, i) {
@@ -1016,20 +1124,89 @@
       btn.className = 'stage-pin' + (open ? '' : ' locked') + (progress.bosses[i] ? ' cleared' : '');
       btn.setAttribute('data-stage', i);
       btn.setAttribute('data-theme', W.STAGES[i].theme);
+      var at = pct(pts[i]); btn.style.left = at.left; btn.style.top = at.top;
       var badge = progress.bosses[i] ? (b.king ? '👑' : '🛡') : '';
-      btn.innerHTML = '<span class="num">' + lv.id + '</span><span class="info"><span class="nm">' + lv.name + '</span>' +
-        (open ? '<span class="st" aria-label="' + progress.stars[i] + ' of 3 stars">' + starText(progress.stars[i]) + '</span>'
-              : '<span class="lock">🔒 Clear ' + KMA.LEVELS[i - 1].name + ' to open</span>') +
-        '</span><span class="badge">' + badge + '</span>';
-      btn.setAttribute('aria-label', 'Stage ' + lv.id + ', ' + lv.name + (open ? ', ' + progress.stars[i] + ' of 3 stars' : ', locked'));
+      var lockText = i > 0 ? '🔒 Clear ' + KMA.LEVELS[i - 1].name + ' to open' : '';
+      btn.innerHTML = '<span class="num">' + (open ? lv.id : '🔒') + '</span><span class="badge">' + badge + '</span>' +
+        '<span class="label"><span class="nm">' + lv.name + '</span>' +
+        (open ? '<span class="st" aria-hidden="true">' + starText(progress.stars[i]) + '</span>' : '<span class="sr-only">' + lockText + '</span>') + '</span>';
+      btn.setAttribute('aria-label', 'Stage ' + lv.id + ', ' + lv.name + (open ? ', ' + progress.stars[i] + ' of 3 stars' : ', locked. ' + lockText.slice(3)));
       if (!open) btn.setAttribute('aria-disabled', 'true');
       btn.addEventListener('click', function () {
         Sound.init(); Sound.click();
-        if (!open) { btn.classList.remove('shake'); void btn.offsetWidth; btn.classList.add('shake'); return; }
+        if (!open) {
+          btn.classList.remove('shake'); void btn.offsetWidth; btn.classList.add('shake');
+          mapInfo(lockText + ' ' + lv.name + '.');
+          return;
+        }
+        mapAt = i;
         playStage(i);
       });
       list.appendChild(btn);
     });
+    var cape = CAPE_CSS[progress.gear.cape] || '#b3261e';
+    $('mapKnight').innerHTML = knightSVG(cape);
+    placeKnight(mapAt, 0);
+  }
+
+  // A little knight seen from the side: helmet, armour, cape in the colour he wears.
+  function knightSVG(cape) {
+    return '<svg viewBox="0 0 40 52" aria-hidden="true">' +
+      '<ellipse cx="20" cy="50" rx="11" ry="2.5" fill="#000" opacity=".25"/>' +
+      '<g class="legs"><rect class="leg l1" x="13" y="34" width="5" height="14" rx="2" fill="#5d6470"/><rect class="leg l2" x="22" y="34" width="5" height="14" rx="2" fill="#4a505b"/></g>' +
+      '<path d="M12 18 Q4 34 8 44 L20 40 Z" fill="' + cape + '" stroke="#3a1a10" stroke-width=".8"/>' +
+      '<rect x="11" y="18" width="18" height="18" rx="5" fill="#c9ced6" stroke="#5d6470"/>' +
+      '<rect x="11" y="27" width="18" height="3" fill="#8a6a3c"/>' +
+      '<circle cx="20" cy="12" r="9" fill="#d9dde3" stroke="#5d6470"/>' +
+      '<rect x="20" y="10" width="9" height="3" rx="1" fill="#2b2f36"/>' +
+      '<path d="M20 3 Q24 -2 27 3" stroke="' + cape + '" stroke-width="3" fill="none" stroke-linecap="round"/>' +
+      '<g class="sword"><rect x="30" y="8" width="3" height="20" rx="1" fill="#e6e9ee" stroke="#6b7280" stroke-width=".6"/><rect x="27" y="26" width="9" height="3" rx="1" fill="#8a6a3c"/></g>' +
+      '<path d="M4 22 h10 v8 q-5 6 -10 0 Z" fill="#2563c9" stroke="#183c80"/>' +
+      '</svg>';
+  }
+
+  // Knight at a point on the map. lift: 0 = standing on the stage marker, 1 = down on the road.
+  function placeKnight(spot, lift, xy) {
+    var k = $('mapKnight');
+    if (!mapLayout) return;
+    var p = xy || mapLayout.pts[Math.max(0, Math.min(mapLayout.pts.length - 1, spot))];
+    var at = pct(p);
+    k.style.left = at.left; k.style.top = at.top;
+    k.style.setProperty('--lift', (1 - lift).toFixed(3));
+    k.setAttribute('data-at', xy ? 'road' : spot);
+  }
+
+  async function walkKnight(from, to) {
+    var id = runId, k = $('mapKnight'), n = KMA.LEVELS.length;
+    var trail = document.querySelector('#mapArt .trail[data-seg="' + from + '"]');
+    // a hidden copy of this stretch of road to measure the walk along
+    var tmp = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    tmp.setAttribute('d', mapSegs[from]); tmp.setAttribute('fill', 'none'); tmp.setAttribute('stroke', 'none');
+    $('mapArt').appendChild(tmp);
+    var len = tmp.getTotalLength();
+    var destPin = to < n ? document.querySelector('.stage-pin[data-stage="' + to + '"]') : null;
+    if (destPin) destPin.classList.add('waiting');
+    await wait(0.5);
+    if (id !== runId) { tmp.remove(); return; }
+    k.classList.add('walking');
+    var dur = 2.2;
+    await tween(dur, function (t) {
+      if (id !== runId) return;
+      var d = len * t, pt = tmp.getPointAtLength(d), ahead = tmp.getPointAtLength(Math.min(len, d + 1));
+      var lift = Math.min(1, t * 5, (1 - t) * 5);
+      placeKnight(-1, lift, [pt.x, pt.y]);
+      k.classList.toggle('left', ahead.x < pt.x - 0.01);
+      if (trail) trail.setAttribute('stroke-dasharray', (d).toFixed(1) + ' 999');
+    });
+    tmp.remove();
+    if (id !== runId) return;
+    k.classList.remove('walking', 'left');
+    if (trail) { trail.removeAttribute('stroke-dasharray'); trail.classList.add('done'); }
+    mapAt = to;
+    placeKnight(to, 0);
+    if (destPin) { destPin.classList.remove('waiting'); destPin.classList.add('arrive'); }
+    Sound.correct();
+    mapInfo(to < n ? 'Your Knight reached ' + KMA.LEVELS[to].name + '! Tap it to fight.' : 'Your Knight sits on the throne. The kingdom is safe! 👑');
   }
 
   function showArmoury() {
@@ -1172,6 +1349,7 @@
     lastUnlocks = null;
     if (won) {
       lastUnlocks = KMA.recordStage(progress, i, { stars: stars, flawlessBoss: game.bossMistakes === 0, score: game.score });
+      mapWalk = { from: i, to: i + 1 };
       saveProgress();
     }
     hidePanel();
@@ -1297,7 +1475,7 @@
     }
   });
   document.addEventListener('visibilitychange', function () { if (document.hidden && (game.phase === 'question' || pendingAsk)) pause(); });
-  window.addEventListener('resize', function () { World.resize(); layoutCamCtrls(); if (visible('panel')) fitQuestion(); placeOverlays(); });
+  window.addEventListener('resize', function () { World.resize(); layoutCamCtrls(); if (visible('panel')) fitQuestion(); placeOverlays(); if (visible('mapScreen') && !$('mapKnight').classList.contains('walking')) renderMap(); });
   window.addEventListener('orientationchange', function () { setTimeout(function () { World.resize(); fitQuestion(); placeOverlays(); }, 200); });
 
   // ---------------------------------------------------------------- main loop
@@ -1338,7 +1516,7 @@
 
   window.KMA_APP = {
     game: game, step: step, startGame: function (i) { return playStage(i || 0, true); }, playStage: playStage, goToMenu: goToMenu,
-    showMap: showMap, showArmoury: showArmoury, startTutorial: startTutorial, pause: pause, resume: resume,
+    showMap: showMap, mapAt: function () { return mapAt; }, showArmoury: showArmoury, startTutorial: startTutorial, pause: pause, resume: resume,
     world: World, cam: cam, visible: visible, init3D: init3D, showCamHint: showCamHint, freeRegion: freeRegion,
     get progress() { return progress; }, set progress(p) { progress = p; saveProgress(); },
     get mode() { return mode; }, get pending() { return pendingAsk; }, get lastUnlocks() { return lastUnlocks; },
@@ -1356,7 +1534,9 @@
     } else { hide('scene'); show('no3d'); }
     goToMenu();
     if (!TEST) requestAnimationFrame(loop);
-    if (/demo/.test(location.hash)) { // used for screenshots: #demo, #demo3 (stage 3), #demo3boss
+    var dw = /demowalk(\d)/.exec(location.hash); // #demowalk2: the Knight marches from stage 2 to stage 3 on the map
+    if (dw) { mapWalk = { from: +dw[1] - 1, to: +dw[1] }; showMap(); }
+    else if (/demo/.test(location.hash)) { // used for screenshots: #demo, #demo3 (stage 3), #demo3boss
       var m = /demo(\d)/.exec(location.hash);
       progress.tutorial = true;
       playStage(m ? +m[1] - 1 : 0, true);

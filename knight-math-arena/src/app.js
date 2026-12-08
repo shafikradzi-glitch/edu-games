@@ -47,6 +47,9 @@
     correct: function () { var s = this; [523, 659, 784, 1047].forEach(function (f, i) { s.tone(f, 0.2, 'triangle', 0.13, i * 0.06); }); },
     wrong: function () { this.tone(220, 0.25, 'sawtooth', 0.06); this.tone(165, 0.35, 'sawtooth', 0.06, 0.13); },
     hit: function () { this.tone(110, 0.18, 'square', 0.1); this.tone(70, 0.25, 'sine', 0.2, 0.02); },
+    boom: function () { this.tone(55, 0.45, 'sine', 0.28); this.tone(90, 0.2, 'square', 0.06, 0.03); },
+    zap: function () { var s = this; [880, 1175, 1568].forEach(function (f, i) { s.tone(f, 0.12, 'sine', 0.07, i * 0.04); }); },
+    twang: function () { this.tone(520, 0.09, 'triangle', 0.09); this.tone(260, 0.12, 'sine', 0.05, 0.02); },
     boss: function () { var s = this; [147, 139, 131, 98].forEach(function (f, i) { s.tone(f, 0.4, 'sawtooth', 0.07, i * 0.2); }); },
     level: function () { var s = this; [392, 523, 659, 784, 1047].forEach(function (f, i) { s.tone(f, 0.25, 'triangle', 0.12, i * 0.09); }); },
     lose: function () { var s = this; [392, 330, 262, 196].forEach(function (f, i) { s.tone(f, 0.35, 'triangle', 0.1, i * 0.18); }); }
@@ -91,7 +94,8 @@
     knightStrike: function () { return wait(1.2); },
     skeletonStrike: function () { return wait(1.0); },
     skeletonLeave: function () { return wait(0.4); },
-    reset: function () {}, victory: function () {}, defeat: function () {}, equip: function () {}, gearPicture: function () { return null; },
+    reset: function () {}, victory: function () {}, defeat: function () {}, equip: function () {}, gearPicture: function () { return null; }, heroPicture: function () { return null; },
+    setHero: function (id) { return id; }, hero: function () { return 'knight'; },
     setStage: function (i) { World.stage = i; }, snapCamera: function () {},
     showMap: function () {}, mapPlace: function () {}, mapWalk: function () { return wait(2.4); }, mapScreen: function () { return null; }, mapKnightScreen: function () { return null; },
     update: function () {}, render: function () {}, resize: function () {}
@@ -233,7 +237,8 @@
 
     // ---------- characters
     var CLIPS = {};
-    ['animGeneral', 'animCombat', 'animMove'].forEach(function (k) {
+    ['animGeneral', 'animCombat', 'animMove', 'animRanged'].forEach(function (k) {
+      if (!got[k]) return;
       got[k].animations.forEach(function (c) { CLIPS[c.name] = c; });
     });
     function findNode(root, name) {
@@ -260,38 +265,74 @@
     };
     var NoActor = { play: function () { return 0.6; }, mixer: { update: function () {} } };
 
-    var knightRoot = shadows(got.knight.scene);
-    scene.add(knightRoot);
-    var knightRH = findNode(knightRoot, 'handslot.r'), knightLH = findNode(knightRoot, 'handslot.l');
-    var knight = new Actor(knightRoot);
-    var capeMesh = null;
-    knightRoot.traverse(function (o) { if (o.isMesh && /Cape/i.test(o.name)) capeMesh = o; });
-    var capeOriginal = capeMesh ? capeMesh.material : null;
-    var heldModels = {};
+    // ---------- heroes: the Knight and the other heroes the player can choose (see KMA.HEROES)
+    // Each hero is its own model with its own weapons; the one in play is "the hero" (knightRoot, knight, ...).
+    var heroRecs = {};
+    function heroRec(h) {
+      if (!h) return null;
+      if (heroRecs[h.id]) return heroRecs[h.id];
+      var src = got[h.model]; if (!src) return null;
+      var root = shadows(src.scene); root.visible = false; scene.add(root);
+      var rec = { hero: h, root: root, actor: new Actor(root), rh: findNode(root, 'handslot.r'), lh: findNode(root, 'handslot.l'), cape: null, capeMats: {} };
+      root.traverse(function (o) { if (o.isMesh && /Cape/i.test(o.name)) rec.cape = o; });
+      rec.capeOriginal = rec.cape ? rec.cape.material : null;
+      [['rh', h.right], ['lh', h.left]].forEach(function (p) {
+        if (!p[1] || !rec[p[0]] || !got[p[1]]) return;
+        var w = shadows(got[p[1]].scene.clone(true));
+        rec[p[0]].add(w);
+        if (p[1] === 'w_wand') { var bs = new THREE.Box3().setFromObject(w); rec.wand = w; rec.tipLocal = new THREE.Vector3(0, bs.max.y, 0); }
+        if (p[1] === 'w_bow') rec.bow = w;
+      });
+      heroRecs[h.id] = rec;
+      return rec;
+    }
+    var heroNow = heroRec(KMA.heroById('knight'));
+    heroNow.root.visible = true;
+    var knightRoot = heroNow.root, knight = heroNow.actor;
+    var knightRH = heroNow.rh, knightLH = heroNow.lh;
+    var capeMesh = heroNow.cape, capeOriginal = heroNow.capeOriginal;
+    var heldModels = {}, lastGear = null;
     function held(key) {
       if (!heldModels[key] && got[key]) heldModels[key] = shadows(got[key].scene);
       return heldModels[key];
     }
 
-    // Armoury: swap what the Knight carries and the colour of the cape.
+    // Armoury: swap what the Knight carries, and the colour of the cape (on every hero who wears one).
     World.equip = function (gear) {
+      lastGear = gear;
+      var kr = heroRecs.knight;
       var sword = KMA.gearById(gear.sword), shield = KMA.gearById(gear.shield), cape = KMA.gearById(gear.cape);
-      [[knightRH, sword], [knightLH, shield]].forEach(function (pair) {
+      [[kr.rh, sword], [kr.lh, shield]].forEach(function (pair) {
         var slot = pair[0]; if (!slot || !pair[1]) return;
         slot.children.slice().forEach(function (c) { slot.remove(c); });
         var m = held(pair[1].model); if (m) slot.add(m);
       });
-      if (capeMesh && cape) capeMesh.material = capeMaterial(cape);
+      if (cape) Object.keys(heroRecs).forEach(function (k) { var r = heroRecs[k]; if (r.cape) r.cape.material = capeMaterial(cape, r); });
     };
-    var capeMats = {};
-    function capeMaterial(cape) {
-      if (cape.id === 'cape_red') return capeOriginal;
-      if (!capeMats[cape.id]) {
-        var mat = capeOriginal.clone(); mat.map = null; mat.color = new THREE.Color(cape.color).convertSRGBToLinear(); mat.needsUpdate = true;
-        capeMats[cape.id] = mat;
+    function capeMaterial(cape, rec) {
+      rec = rec || heroNow;
+      if (cape.id === 'cape_red') return rec.capeOriginal;
+      if (!rec.capeMats[cape.id]) {
+        var mat = rec.capeOriginal.clone(); mat.map = null; mat.color = new THREE.Color(cape.color).convertSRGBToLinear(); mat.needsUpdate = true;
+        rec.capeMats[cape.id] = mat;
       }
-      return capeMats[cape.id];
+      return rec.capeMats[cape.id];
     }
+    // Swap the hero in play. The new hero takes the old one's place, pose and size.
+    World.setHero = function (id) {
+      var rec = heroRec(KMA.heroById(id)) || heroRecs.knight;
+      if (rec === heroNow) return heroNow.hero.id;
+      var old = heroNow.root;
+      rec.root.position.copy(old.position); rec.root.rotation.copy(old.rotation); rec.root.scale.copy(old.scale);
+      old.visible = false; rec.root.visible = true;
+      heroNow = rec; knightRoot = rec.root; knight = rec.actor; knightRH = rec.rh; knightLH = rec.lh;
+      capeMesh = rec.cape; capeOriginal = rec.capeOriginal;
+      knight.play('Idle_A', { fade: 0 }); knight.mixer.update(0);
+      if (lastGear) World.equip(lastGear);
+      return rec.hero.id;
+    };
+    World.hero = function () { return heroNow.hero.id; };
+    function guard() { var g = { barbarian: 'Melee_2H_Idle', ranger: 'Ranged_Bow_Idle', mage: 'Ranged_Magic_Raise' }[heroNow.hero.id]; return knight.play(g || 'Melee_Blocking'); }
 
     // Armoury pictures: each item is drawn in 3D in a corner of the game canvas and copied into a small image.
     // (Drawing on the game's own canvas keeps the colours exactly as they look in the game.)
@@ -331,26 +372,41 @@
       var pic = thumbShot(); thumbScene.remove(o);
       return pic;
     }
-    function thumbCape(g) {
-      // the Knight himself, seen from behind so the cape shows
-      var parent = knightRoot.parent, pos = knightRoot.position.clone(), rot = knightRoot.rotation.clone(), sc = knightRoot.scale.clone();
-      var was = capeMesh ? capeMesh.material : null;
-      if (capeMesh) capeMesh.material = capeMaterial(g);
-      knightRoot.position.set(0, 0, 0); knightRoot.rotation.set(0, Math.PI + 0.4, 0); knightRoot.scale.setScalar(1);
-      knight.mixer.update(0); thumbScene.add(knightRoot);
-      thumbCam.position.set(0, 2.1, 5.3); thumbCam.lookAt(0, 1.0, 0);
+    // Draws one hero model into the picture corner: yaw turns it (0 faces the camera), cam/look frame it.
+    function thumbHero(rec, yaw, cam, look, cape) {
+      var root = rec.root, parent = root.parent, vis = root.visible;
+      var pos = root.position.clone(), rot = root.rotation.clone(), sc = root.scale.clone();
+      var was = rec.cape ? rec.cape.material : null;
+      if (rec.cape && cape) rec.cape.material = capeMaterial(cape, rec);
+      root.position.set(0, 0, 0); root.rotation.set(0, yaw, 0); root.scale.setScalar(1); root.visible = true;
+      if (rec !== heroNow) { rec.actor.play('Idle_A', { fade: 0 }); }
+      rec.actor.mixer.update(0); thumbScene.add(root);
+      thumbCam.position.set(cam[0], cam[1], cam[2]); thumbCam.lookAt(look[0], look[1], look[2]);
       var pic;
       try { pic = thumbShot(); } finally {
-        if (parent) parent.add(knightRoot); else thumbScene.remove(knightRoot);
-        knightRoot.position.copy(pos); knightRoot.rotation.copy(rot); knightRoot.scale.copy(sc);
-        if (capeMesh) capeMesh.material = was;
+        if (parent) parent.add(root); else thumbScene.remove(root);
+        root.position.copy(pos); root.rotation.copy(rot); root.scale.copy(sc); root.visible = vis;
+        if (rec.cape) rec.cape.material = was;
       }
       return pic;
     }
-    // A picture (data URL) of one Armoury item. Capes are shown on the Knight, with what he carries now.
+    function capeWearer() { return heroNow.cape ? heroNow : heroRecs.knight; }
+    function thumbCape(g) {
+      // the hero in play (or the Knight, for a hero with no cape), seen from behind so the cape shows
+      return thumbHero(capeWearer(), Math.PI + 0.4, [0, 2.1, 5.3], [0, 1.0, 0], g);
+    }
+    // A picture of each hero for the hero choice: a three-quarter view from the front.
+    World.heroPicture = function (id) {
+      var key = 'hero|' + id;
+      if (!thumbPics[key]) {
+        try { var rec = heroRec(KMA.heroById(id)); thumbPics[key] = rec ? thumbHero(rec, 0.45, [0, 1.75, 4.6], [0, 1.0, 0], null) : null; } catch (e) { thumbPics[key] = null; }
+      }
+      return thumbPics[key];
+    };
+    // A picture (data URL) of one Armoury item. Capes are shown on the hero, with what the Knight carries now.
     World.gearPicture = function (id, gear) {
       var g = KMA.gearById(id); if (!g) return null;
-      var key = g.slot === 'cape' ? g.id + '|' + gear.sword + '|' + gear.shield : g.id;
+      var key = g.slot === 'cape' ? g.id + '|' + capeWearer().hero.id + '|' + gear.sword + '|' + gear.shield : g.id;
       if (!thumbPics[key]) {
         try { thumbPics[key] = g.slot === 'cape' ? thumbCape(g) : thumbItem(g); } catch (e) { thumbPics[key] = null; }
       }
@@ -503,6 +559,7 @@
     }
 
     World.reset = function () {
+      clearFx();
       knightRoot.position.set(0, 0, KNIGHT_Z); knightRoot.rotation.set(0, Math.PI, 0);
       knight.play('Idle_A', { fade: 0 });
       setFoe('minion');
@@ -516,7 +573,7 @@
       setFoe('minion');
       skelRoot.visible = true; skelRoot.position.set((Math.random() - 0.5) * 0.6, 0, SPAWN_Z); skelRoot.rotation.set(0, 0, 0);
       approach = 0;
-      knight.play('Melee_Blocking');
+      guard();
       return skel.play('Spawn_Ground', { loop: false, fade: 0 });
     };
     World.spawnBoss = function (king) {
@@ -524,12 +581,12 @@
       skelRoot.visible = true; skelRoot.position.set(0, 0, SPAWN_Z); skelRoot.rotation.set(0, 0, 0);
       approach = 0; shake = 0.4;
       burst(0, 1.5, SPAWN_Z, king ? 0xb37bff : 0xff9a3c);
-      knight.play('Melee_Blocking');
+      guard();
       return Math.max(1.2, skel.play('Spawn_Ground', { loop: false, fade: 0, speed: 0.8 }));
     };
     World.bossReady = function () {
       skelRoot.visible = true; skelRoot.rotation.set(0, 0, 0); approach = 0; skelRoot.position.z = SPAWN_Z;
-      knight.play('Melee_Blocking');
+      guard();
       skel.play('Idle_A');
       return 0.4;
     };
@@ -553,49 +610,147 @@
     }
     function faceYaw(fromX, fromZ, toX, toZ) { return Math.atan2(toX - fromX, toZ - fromZ); }
 
-    // The Knight steps to the side of the foe as seen from the camera, so the hit is never hidden behind him.
-    // outcome: 'die' (sinks away), 'stagger' (a boss takes the hit and backs off) or 'wobble' (training target).
-    World.knightStrike = async function (streak, outcome) {
-      var id = runId;
-      outcome = outcome || 'die';
-      var sx = skelRoot.position.x, sz = skelRoot.position.z;
-      var cx = camera.position.x - sx, cz = camera.position.z - sz, cl = Math.hypot(cx, cz) || 1;
-      cx /= cl; cz /= cl;
-      var px = -cz, pz = cx, kx0 = knightRoot.position.x - sx, kz0 = knightRoot.position.z - sz;
-      if (px * kx0 + pz * kz0 < 0) { px = -px; pz = -pz; }
-      var reach = foe.dummy ? 1.15 : meet() * 0.95;
-      var tx = sx + px * reach, tz = sz + pz * reach;
-      World.lastStrike = { knight: { x: tx, z: tz }, foe: { x: sx, z: sz, h: foe.h }, cam: { x: camera.position.x, z: camera.position.z } };
-      var fromX = knightRoot.position.x, fromZ = knightRoot.position.z, r0 = knightRoot.rotation.y, r1 = faceYaw(tx, tz, sx, sz);
-      var rd = angleDiff(r0, r1);
-      if (!foe.dummy) { skel.play('Idle_A'); turnTo(skelRoot, faceYaw(sx, sz, tx, tz), 0.3); }
-      knight.play('Running_A', { speed: 1.3 });
-      await tween(Math.min(0.6, Math.hypot(fromX - tx, fromZ - tz) * 0.06 + 0.2), function (k) {
-        var e = ease(k);
-        knightRoot.position.x = lerp(fromX, tx, e); knightRoot.position.z = lerp(fromZ, tz, e);
-        knightRoot.rotation.y = r0 + rd * Math.min(1, k * 2);
+    // ---------- attack effects: each hero's strike shows its own effect at the foe
+    var fxList = [], fxGeo = {
+      arc: new THREE.RingGeometry(0.78, 1.15, 28, 1, 0, Math.PI * 0.95),
+      ring: new THREE.RingGeometry(0.55, 0.8, 40),
+      ball: new THREE.SphereGeometry(1, 16, 12),
+      bit: new THREE.OctahedronGeometry(1, 0)
+    };
+    function glowMat(color, opacity, add) {
+      return new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: opacity === undefined ? 1 : opacity, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    }
+    // fn(k, dt) runs every frame with k going 0 to 1 over life seconds; the object is removed at the end
+    function addFx(obj, life, fn) { scene.add(obj); var f = { o: obj, t: 0, life: life, fn: fn }; fxList.push(f); fn(0, 0); return f; }
+    function dropFx(f) {
+      scene.remove(f.o);
+      f.o.traverse(function (c) { if (c.material) c.material.dispose(); });
+    }
+    function updateFx(dt) {
+      if (!fxList.length || World.fxFrozen) return;
+      fxList = fxList.filter(function (f) {
+        f.t += dt; var k = Math.min(1, f.t / f.life);
+        f.fn(k, dt);
+        if (k >= 1) { dropFx(f); return false; }
+        return true;
       });
-      if (id !== runId) return;
-      var moves = ['Melee_1H_Attack_Chop', 'Melee_1H_Attack_Slice_Diagonal', 'Melee_1H_Attack_Slice_Horizontal', 'Melee_1H_Attack_Stab'];
-      var move = streak >= 3 ? 'Melee_1H_Attack_Jump_Chop' : moves[Math.floor(Math.random() * moves.length)];
-      var dur = knight.play(move, { loop: false, speed: 1.25 });
-      await wait(Math.min(0.42, dur * 0.45));
-      if (id !== runId) return;
-      Sound.hit();
-      burst(sx, 1.2 * foe.h / 2.1, sz, outcome === 'stagger' ? 0xff9a3c : 0xffd34d);
-      if (outcome === 'die') { skel.play('Death_A', { loop: false, fade: 0.08 }); if (foe !== foes.minion) shake = 0.5; }
-      else if (outcome === 'stagger') { skel.play('Hit_A', { loop: false, fade: 0.06 }); shake = 0.25; }
+    }
+    function clearFx() { fxList.forEach(dropFx); fxList = []; }
+    var fxTmp = new THREE.Vector3();
+    // a bright curved slash that faces the camera
+    function slashFx(at, color, tilt, size) {
+      var m = new THREE.Mesh(fxGeo.arc, glowMat(color));
+      m.position.copy(at); m.lookAt(camera.position); m.rotateZ(tilt);
+      return addFx(m, 0.32, function (k) {
+        m.scale.setScalar((size || 1) * 1.3 * (0.55 + 0.75 * k));
+        m.rotateZ(0.06);
+        m.material.opacity = 1 - k * k;
+      });
+    }
+    // a ring that spreads over the ground
+    function shockFx(x, z, color, size) {
+      var m = new THREE.Mesh(fxGeo.ring, glowMat(color));
+      m.rotation.x = -Math.PI / 2; m.position.set(x, 0.06, z);
+      return addFx(m, 0.55, function (k) { m.scale.setScalar(0.4 + (size || 5) * k); m.material.opacity = 0.95 * (1 - k); });
+    }
+    // a quick round flash
+    function flashFx(at, color, size) {
+      var m = new THREE.Mesh(fxGeo.ball, glowMat(color, 0.8, color === 0xffffff));
+      m.position.copy(at);
+      return addFx(m, 0.3, function (k) { m.scale.setScalar((size || 0.8) * (0.3 + k)); m.material.opacity = 0.8 * (1 - k); });
+    }
+    // little glowing bits that fly out and fall
+    function bitsFx(at, color, n, speed) {
+      for (var i = 0; i < n; i++) (function () {
+        var m = new THREE.Mesh(fxGeo.bit, glowMat(color)), v = new THREE.Vector3((Math.random() - 0.5) * 2, Math.random() * 1.6, (Math.random() - 0.5) * 2).multiplyScalar(speed || 3);
+        m.position.copy(at); m.scale.setScalar(0.06 + Math.random() * 0.06);
+        addFx(m, 0.45 + Math.random() * 0.3, function (k, dt) { v.y -= 7 * dt; m.position.addScaledVector(v, dt); m.rotation.x += dt * 9; m.material.opacity = 1 - k; });
+      })();
+    }
+    // the hit effect of each hero at the foe (at = the foe's chest)
+    function hitFx(kind, at, big) {
+      var fx = KMA.heroById(heroNow.hero.id);
+      kind = kind || fx.fx;
+      if (kind === 'slash') {
+        slashFx(at, 0xffd34d, -0.6 + Math.random() * 0.3, big ? 1.4 : 1);
+        if (big) slashFx(at, 0xfff0a0, 0.9, 1.2);
+        bitsFx(at, 0xffd34d, 8, 3);
+      } else if (kind === 'dagger') {
+        slashFx(at, 0x46f08c, Math.PI / 4, 0.85); slashFx(at, 0x46f08c, -Math.PI * 3 / 4, 0.85);
+        if (big) slashFx(at, 0xb8ffd4, 0, 1.15);
+        bitsFx(at, 0x46f08c, 8, 3.5);
+      } else if (kind === 'smash') {
+        shockFx(at.x, at.z, 0xffb347, big ? 7 : 5); shockFx(at.x, at.z, 0xfff0c0, big ? 4 : 3);
+        bitsFx(fxTmp.set(at.x, 0.3, at.z), 0xc08a4a, 12, 4);
+        flashFx(at, 0xffb347, 1);
+        shake = Math.max(shake, big ? 0.6 : 0.45);
+      } else if (kind === 'magic') {
+        flashFx(at, 0xb06cff, big ? 1.6 : 1.1); flashFx(at, 0xffffff, 0.5);
+        shockFx(at.x, at.z, 0xb06cff, big ? 5 : 3.5);
+        bitsFx(at, 0xd9b8ff, 12, 3.5);
+      } else if (kind === 'arrow') {
+        flashFx(at, 0xfff2b0, 0.6);
+        bitsFx(at, 0xffe08a, 8, 3);
+      }
+    }
+    // a magic bolt or an arrow flying from the hero to the foe; resolves when it arrives
+    function projectileFx(kind, from, to, big) {
+      return new Promise(function (resolve) {
+        var dist = from.distanceTo(to), life = Math.max(kind === 'arrow' ? 0.26 : 0.32, Math.min(0.55, dist / (kind === 'arrow' ? 20 : 14)));
+        var g = new THREE.Group(), dir = to.clone().sub(from).normalize(), lift = kind === 'arrow' ? dist * 0.04 : dist * 0.1;
+        if (kind === 'magic') {
+          g.add(new THREE.Mesh(fxGeo.ball, glowMat(0xffffff, 1, true)));
+          g.children[0].scale.setScalar(big ? 0.22 : 0.16);
+          var halo = new THREE.Mesh(fxGeo.ball, glowMat(0x9d4dff, 0.75)); halo.scale.setScalar(big ? 0.55 : 0.4); g.add(halo);
+          g.add(new THREE.PointLight(0xb06cff, 2.2, 6));
+        } else {
+          var arrow = got.w_arrow ? got.w_arrow.scene.clone(true) : new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.8), glowMat(0xffffff));
+          // the arrow model lies along its own Z axis; point that along the flight
+          arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+          arrow.scale.setScalar(1.4); g.add(arrow);
+          var streakM = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.0, 1.4, 6), glowMat(0xfff6d0, 0.55));
+          streakM.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); streakM.position.copy(dir).multiplyScalar(-0.75); g.add(streakM);
+        }
+        var trailT = 0;
+        addFx(g, life, function (k, dt) {
+          g.position.lerpVectors(from, to, k); g.position.y += Math.sin(k * Math.PI) * lift;
+          if (kind === 'magic') {
+            g.children[1].scale.setScalar((big ? 0.55 : 0.4) * (1 + 0.25 * Math.sin(k * 40)));
+            trailT += dt;
+            if (trailT > 0.012) { // a sparkly trail behind the bolt
+              trailT = 0;
+              var s = new THREE.Mesh(fxGeo.bit, glowMat(Math.random() < 0.5 ? 0xc89bff : 0x7a2dff)), sp = g.position.clone();
+              s.position.copy(sp).add(new THREE.Vector3((Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.25)); s.scale.setScalar(0.07 + Math.random() * 0.08);
+              addFx(s, 0.4, function (kk) { s.material.opacity = 1 - kk; s.position.y += 0.01; s.rotation.y += 0.2; });
+            }
+          }
+          if (k >= 1) resolve();
+        });
+      });
+    }
+    // where a ranged hero's attack starts: the tip of the wand, or the bow
+    var tipV = new THREE.Vector3();
+    function castPoint() {
+      if (heroNow.wand) { heroNow.root.updateMatrixWorld(true); return heroNow.wand.localToWorld(tipV.copy(heroNow.tipLocal)); }
+      var o = heroNow.bow || heroNow.lh || heroNow.root;
+      o.updateMatrixWorld(true); o.getWorldPosition(tipV);
+      if (!heroNow.bow) tipV.y += 1.2;
+      return tipV;
+    }
+    // a glow that grows on the wand while the spell is cast
+    function wandGlow(dur) {
+      if (!heroNow.wand) return;
+      var m = new THREE.Mesh(fxGeo.ball, glowMat(0xc28cff, 0.9));
+      addFx(m, dur, function (k) { m.position.copy(castPoint()); m.scale.setScalar(0.05 + 0.2 * k); m.material.opacity = 0.5 + 0.5 * k; });
+    }
+
+    // How the foe takes a hit. outcome: 'die' (sinks away), 'stagger' (a boss takes the hit and backs off) or 'wobble' (training target).
+    function foeHit(outcome) {
+      if (outcome === 'die') { skel.play('Death_A', { loop: false, fade: 0.08 }); if (foe !== foes.minion) shake = Math.max(shake, 0.5); }
+      else if (outcome === 'stagger') { skel.play('Hit_A', { loop: false, fade: 0.06 }); shake = Math.max(shake, 0.25); }
       else tween(0.5, function (k) { skelRoot.rotation.x = Math.sin(k * Math.PI * 3) * 0.25 * (1 - k); });
-      await wait(Math.max(0.35, dur - 0.42));
-      if (id !== runId) return;
-      // back to the guard spot
-      knight.play('Running_A', { speed: 1.2 });
-      var bz = knightRoot.position.z, bx = knightRoot.position.x;
-      var jobs = [
-        turnTo(knightRoot, faceYaw(bx, bz, 0, KNIGHT_Z), 0.16).then(function () {
-          return tween(0.38, function (k) { knightRoot.position.z = lerp(bz, KNIGHT_Z, ease(k)); knightRoot.position.x = lerp(bx, 0, ease(k)); });
-        }).then(function () { return turnTo(knightRoot, Math.PI, 0.18); })
-      ];
+    }
+    function foeAfter(outcome, jobs) {
       if (outcome === 'die') jobs.push(tween(0.75, function (k) { skelRoot.position.y = -1.9 * foe.scale * k * k; }));
       if (outcome === 'stagger') {
         jobs.push(wait(0.3).then(function () {
@@ -607,12 +762,109 @@
           });
         }).then(function () { skel.play('Idle_A'); }));
       }
-      await Promise.all(jobs);
-      if (id !== runId) return;
+    }
+    function foeDone(outcome) {
       if (outcome === 'die') { skelRoot.visible = false; skelRoot.position.y = 0; }
       if (outcome === 'stagger') approach = 0;
       knight.play('Idle_A');
+    }
+    function foeChest() { return new THREE.Vector3(skelRoot.position.x, 1.2 * foe.h / 2.1, skelRoot.position.z); }
+    var MELEE_MOVES = {
+      knight: { moves: ['Melee_1H_Attack_Chop', 'Melee_1H_Attack_Slice_Diagonal', 'Melee_1H_Attack_Slice_Horizontal', 'Melee_1H_Attack_Stab'], big: 'Melee_1H_Attack_Jump_Chop' },
+      barbarian: { moves: ['Melee_2H_Attack_Chop', 'Melee_2H_Attack_Slice'], big: 'Melee_2H_Attack_Spin' },
+      rogue: { moves: ['Melee_Dualwield_Attack_Chop', 'Melee_Dualwield_Attack_Slice', 'Melee_Dualwield_Attack_Stab'], big: 'Melee_Dualwield_Attack_Slice' }
     };
+    World.attackMoves = function (id) { return MELEE_MOVES[id] || null; };
+
+    // The hero's attack after a right answer. Melee heroes step to the side of the foe as seen from the camera,
+    // so the hit is never hidden behind them; ranged heroes (Mage, Ranger) attack from where they stand.
+    World.knightStrike = async function (streak, outcome) {
+      outcome = outcome || 'die';
+      if (heroNow.hero.style === 'ranged') return rangedStrike(streak, outcome);
+      var id = runId, big = streak >= 3;
+      var sx = skelRoot.position.x, sz = skelRoot.position.z;
+      var cx = camera.position.x - sx, cz = camera.position.z - sz, cl = Math.hypot(cx, cz) || 1;
+      cx /= cl; cz /= cl;
+      var px = -cz, pz = cx, kx0 = knightRoot.position.x - sx, kz0 = knightRoot.position.z - sz;
+      if (px * kx0 + pz * kz0 < 0) { px = -px; pz = -pz; }
+      var reach = (foe.dummy ? 1.15 : meet() * 0.95) * (heroNow.hero.id === 'barbarian' ? 1.1 : 1);
+      var tx = sx + px * reach, tz = sz + pz * reach;
+      World.lastStrike = { knight: { x: tx, z: tz }, foe: { x: sx, z: sz, h: foe.h }, cam: { x: camera.position.x, z: camera.position.z }, hero: heroNow.hero.id };
+      var fromX = knightRoot.position.x, fromZ = knightRoot.position.z, r0 = knightRoot.rotation.y, r1 = faceYaw(tx, tz, sx, sz);
+      var rd = angleDiff(r0, r1);
+      if (!foe.dummy) { skel.play('Idle_A'); turnTo(skelRoot, faceYaw(sx, sz, tx, tz), 0.3); }
+      knight.play('Running_A', { speed: 1.3 });
+      await tween(Math.min(0.6, Math.hypot(fromX - tx, fromZ - tz) * 0.06 + 0.2), function (k) {
+        var e = ease(k);
+        knightRoot.position.x = lerp(fromX, tx, e); knightRoot.position.z = lerp(fromZ, tz, e);
+        knightRoot.rotation.y = r0 + rd * Math.min(1, k * 2);
+      });
+      if (id !== runId) return;
+      var set = MELEE_MOVES[heroNow.hero.id] || MELEE_MOVES.knight;
+      var move = big ? set.big : set.moves[Math.floor(Math.random() * set.moves.length)];
+      var dur = knight.play(move, { loop: false, speed: 1.25 });
+      var hitAt = Math.min(heroNow.hero.id === 'barbarian' ? 0.5 : 0.42, dur * 0.45);
+      await wait(hitAt);
+      if (id !== runId) return;
+      Sound.hit(); if (heroNow.hero.fx === 'smash') Sound.boom();
+      burst(sx, 1.2 * foe.h / 2.1, sz, outcome === 'stagger' ? 0xff9a3c : 0xffd34d);
+      hitFx(null, foeChest(), big);
+      foeHit(outcome);
+      await wait(Math.max(0.35, dur - hitAt));
+      if (id !== runId) return;
+      // back to the guard spot
+      knight.play('Running_A', { speed: 1.2 });
+      var bz = knightRoot.position.z, bx = knightRoot.position.x;
+      var jobs = [
+        turnTo(knightRoot, faceYaw(bx, bz, 0, KNIGHT_Z), 0.16).then(function () {
+          return tween(0.38, function (k) { knightRoot.position.z = lerp(bz, KNIGHT_Z, ease(k)); knightRoot.position.x = lerp(bx, 0, ease(k)); });
+        }).then(function () { return turnTo(knightRoot, Math.PI, 0.18); })
+      ];
+      foeAfter(outcome, jobs);
+      await Promise.all(jobs);
+      if (id !== runId) return;
+      foeDone(outcome);
+    };
+    async function rangedStrike(streak, outcome) {
+      var id = runId, big = streak >= 3, kind = heroNow.hero.fx;
+      var sx = skelRoot.position.x, sz = skelRoot.position.z, kx = knightRoot.position.x, kz = knightRoot.position.z;
+      World.lastStrike = { knight: { x: kx, z: kz }, foe: { x: sx, z: sz, h: foe.h }, cam: { x: camera.position.x, z: camera.position.z }, hero: heroNow.hero.id, ranged: true };
+      if (!foe.dummy) skel.play('Idle_A');
+      await turnTo(knightRoot, faceYaw(kx, kz, sx, sz), 0.14);
+      if (id !== runId) return;
+      var dur, release;
+      if (kind === 'magic') {
+        dur = knight.play(big ? 'Ranged_Magic_Spellcasting' : 'Ranged_Magic_Shoot', { loop: false, speed: big ? 1.5 : 1.25 });
+        release = Math.min(big ? 0.6 : 0.4, dur * 0.42);
+        wandGlow(release);
+      } else {
+        dur = knight.play('Ranged_Bow_Draw', { loop: false, speed: 1.8 });
+        release = Math.min(0.5, dur * 0.85);
+      }
+      await wait(release);
+      if (id !== runId) return;
+      if (kind === 'arrow') { knight.play('Ranged_Bow_Release', { loop: false, speed: 1.3, fade: 0.05 }); Sound.twang(); } else Sound.zap();
+      var from = castPoint().clone(), to = foeChest();
+      if (kind === 'arrow') from.y = Math.max(from.y, 1.1);
+      await projectileFx(kind, from, to, big);
+      if (big && kind === 'arrow' && id === runId) { // a streak sends a second arrow
+        hitFx('arrow', to, false); Sound.twang();
+        await projectileFx(kind, castPoint().clone(), to, big);
+      }
+      if (id !== runId) return;
+      Sound.hit();
+      burst(to.x, to.y, to.z, outcome === 'stagger' ? 0xff9a3c : (kind === 'magic' ? 0xc28cff : 0xffd34d));
+      hitFx(kind, to, big);
+      foeHit(outcome);
+      await wait(0.45);
+      if (id !== runId) return;
+      var jobs = [turnTo(knightRoot, Math.PI, 0.2)];
+      foeAfter(outcome, jobs);
+      await Promise.all(jobs);
+      if (id !== runId) return;
+      foeDone(outcome);
+    }
+    World.fxCount = function () { return fxList.length; };
 
     World.skeletonStrike = async function (fatal) {
       var id = runId;
@@ -637,7 +889,7 @@
       await wait(0.6);
       if (id !== runId) return;
       skel.play('Idle_A');
-      if (!fatal) knight.play('Melee_Blocking');
+      if (!fatal) guard();
     };
 
     // After a wrong answer: a minion runs off and sinks away; a boss backs off to try again.
@@ -665,7 +917,9 @@
     World.victory = function () {
       skelRoot.visible = false;
       knightRoot.rotation.y = 0.35;
-      knight.play('Melee_1H_Attack_Jump_Chop', { speed: 0.8 });
+      var win = { mage: 'Ranged_Magic_Summon', ranger: 'Ranged_Bow_Release_Up', barbarian: 'Melee_2H_Attack_Spin', rogue: 'Melee_Dualwield_Attack_Chop' }[heroNow.hero.id];
+      knight.play(win || 'Melee_1H_Attack_Jump_Chop', { speed: 0.8 });
+      if (heroNow.hero.id === 'mage') { flashFx(new THREE.Vector3(0, 2.2, KNIGHT_Z), 0xb06cff, 1.4); bitsFx(new THREE.Vector3(0, 2.2, KNIGHT_Z), 0xd9b8ff, 16, 4); }
       burst(0, 2, KNIGHT_Z, 0xffd34d);
     };
     World.defeat = function () { /* knight already lying down from the last hit */ };
@@ -675,6 +929,7 @@
       clock += dt;
       if (game.phase === 'question' && !foe.dummy) skelRoot.position.z = skelZ();
       knight.mixer.update(dt);
+      updateFx(dt);
       Object.keys(foes).forEach(function (k) { if (foes[k].root.visible) foes[k].actor.mixer.update(dt); });
       sparks.forEach(function (p) {
         if (p.life <= 0) return;
@@ -811,10 +1066,15 @@
       });
     }
     function fitMapCamera() {
-      mapYaw = region.vw < region.vh * 0.95 ? -Math.PI / 2 : 0;
-      var lo = 8, hi = 400;
-      for (var it = 0; it < 30; it++) { var mid = (lo + hi) / 2; if (mapFits(mid)) hi = mid; else lo = mid; }
-      mapDist = hi; placeMapCamera(mapDist);
+      // turn the island whichever way shows it biggest in the space between the bars
+      var best = null;
+      [region.vw < region.vh * 0.95 ? -Math.PI / 2 : 0, region.vw < region.vh * 0.95 ? 0 : -Math.PI / 2].forEach(function (yaw) {
+        mapYaw = yaw;
+        var lo = 8, hi = 400;
+        for (var it = 0; it < 30; it++) { var mid = (lo + hi) / 2; if (mapFits(mid)) hi = mid; else lo = mid; }
+        if (!best || hi < best.d * 0.97) best = { yaw: yaw, d: hi };
+      });
+      mapYaw = best.yaw; mapDist = best.d; placeMapCamera(mapDist);
       if (mapMode) faceCamera();
     }
     function faceCamera() { knightRoot.rotation.set(0, mapYaw, 0); }
@@ -866,7 +1126,7 @@
 
     // for the self-tests
     World.debug = {
-      THREE: THREE, camera: camera, knight: knightRoot, get skeleton() { return skelRoot; }, foes: foes, stageGroups: stageGroups,
+      THREE: THREE, camera: camera, get knight() { return knightRoot; }, heroRecs: heroRecs, fx: { projectile: projectileFx, hit: hitFx, castPoint: castPoint, foeChest: foeChest }, get skeleton() { return skelRoot; }, foes: foes, stageGroups: stageGroups,
       props: function (i) { return stageProps[i === undefined ? World.stage : i]; },
       region: function () { return region; }, scene: scene, groundColor: function () { return groundMat.color.getHex(); },
       setApproach: function (k) { approach = k; skelRoot.position.z = skelZ(); },
@@ -881,6 +1141,7 @@
     World.resize();
     World.reset();
     World.equip(progress.gear);
+    World.setHero(progress.hero);
     World.setStage(0);
     World.snapCamera();
   };
@@ -889,16 +1150,17 @@
   game = new KMA.Game({ relaxed: settings.relaxed });
   var answerBtns = Array.prototype.slice.call(document.querySelectorAll('.answer'));
   var continueResolver = null, chosenIndex = -1, pendingAsk = null;
-  var mode = 'menu'; // menu, map, armoury, stage, tutorial
+  var mode = 'menu'; // menu, map, armoury, heroes, stage, tutorial
 
   var HEART_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#ff4d5e" stroke="#7a1020" stroke-width="1.5" d="M12 21s-7.5-4.6-9.6-9.3C.9 8.3 3 4.5 6.6 4.5c2.1 0 3.8 1.2 5.4 3.1 1.6-1.9 3.3-3.1 5.4-3.1 3.6 0 5.7 3.8 4.2 7.2C19.5 16.4 12 21 12 21z"/></svg>';
-  var SCREENS = ['intro', 'mapScreen', 'armouryScreen', 'levelScreen', 'pauseScreen', 'endScreen', 'loading'];
+  var SCREENS = ['intro', 'mapScreen', 'armouryScreen', 'heroScreen', 'levelScreen', 'pauseScreen', 'endScreen', 'loading'];
 
   function show(id) { $(id).classList.remove('hidden'); }
   function hide(id) { $(id).classList.add('hidden'); }
   function visible(id) { return !$(id).classList.contains('hidden'); }
   function hideScreens() { SCREENS.forEach(hide); }
   function onMenu() { return visible('intro') || visible('mapScreen') || visible('armouryScreen'); }
+  function heroName() { return (KMA.heroById(progress.hero) || KMA.HEROES[0]).name; }
   function starText(n) { var s = ''; for (var i = 0; i < 3; i++) s += i < n ? '★' : '☆'; return s; }
 
   // The part of the screen the top bar and question panel leave free for the 3D view.
@@ -912,8 +1174,9 @@
       top = tb.bottom;
       return { vw: w, vh: Math.max(120, bb.top - top), top: top, w: w, h: h };
     }
-    if (!$('armouryScreen').classList.contains('hidden')) { // keep the Knight in the space beside or above the Armoury card
-      var ac = document.querySelector('.armoury-card').getBoundingClientRect();
+    var sideCard = document.querySelector('.screen.side:not(.hidden) .card');
+    if (sideCard) { // keep the hero in the space beside or above the Armoury or hero card
+      var ac = sideCard.getBoundingClientRect();
       if (ac.left > w * 0.4) return { vw: Math.max(200, ac.left - 8), vh: h, top: 0, w: w, h: h };
       return { vw: w, vh: Math.max(160, ac.top - 4), top: 0, w: w, h: h };
     }
@@ -1271,7 +1534,7 @@
     World.showMap(mapAt, walk && done <= walk.from + 1 ? walk.from : done);
     World.snapCamera();
     placePins();
-    mapInfo(walk ? 'Stage clear! Your Knight marches on…' : 'Tap a stage to fight. Clear it and your Knight marches to the next one.');
+    mapInfo(walk ? 'Stage clear! Your ' + heroName() + ' marches on…' : 'Tap a stage to fight. Clear it and your ' + heroName() + ' marches to the next one.');
     if (walk) walkKnight(walk.from, walk.to);
   }
 
@@ -1360,7 +1623,7 @@
     mapAt = to;
     if (destPin) { destPin.classList.remove('waiting'); destPin.classList.add('arrive'); }
     Sound.correct();
-    mapInfo(to < n ? 'Your Knight reached ' + KMA.LEVELS[to].name + '! Tap it to fight.' : 'Your Knight sits on the throne. The kingdom is safe! 👑');
+    mapInfo(to < n ? 'Your ' + heroName() + ' reached ' + KMA.LEVELS[to].name + '! Tap it to fight.' : 'Your ' + heroName() + ' sits on the throne. The kingdom is safe! 👑');
   }
 
   function showArmoury() {
@@ -1376,8 +1639,13 @@
   function renderArmoury() {
     var list = $('armouryList'), names = { cape: 'Capes', shield: 'Shields', sword: 'Weapons' };
     list.innerHTML = '';
+    var hero = KMA.heroById(progress.hero) || KMA.HEROES[0], knightOnly = hero.id !== 'knight';
+    $('armouryTitle').textContent = 'Dress your ' + hero.name;
     KMA.SLOTS.forEach(function (slot) {
       var h = document.createElement('h3'); h.textContent = names[slot]; list.appendChild(h);
+      // capes go on any hero who wears one; shields and weapons are the Knight's
+      var note = slot === 'cape' ? (hero.id === 'barbarian' ? 'The Barbarian wears no cape. Capes show on the Knight.' : '') : (knightOnly ? 'Carried by the Knight' : '');
+      if (note) { var p = document.createElement('p'); p.className = 'gear-note'; p.textContent = note; list.appendChild(p); }
       var row = document.createElement('div'); row.className = 'gear-row' + (World.ok ? ' pics' : ''); list.appendChild(row);
       KMA.GEAR.filter(function (g) { return g.slot === slot; }).forEach(function (g) {
         var earned = KMA.gearEarned(progress, g), on = progress.gear[slot] === g.id;
@@ -1399,6 +1667,61 @@
         row.appendChild(btn);
       });
     });
+  }
+
+  // ---------------------------------------------------------------- choosing a hero
+  // Shown before the first adventure, and from the map. Tapping a hero swaps the 3D hero and shows the attack
+  // on a training target, effect and all.
+  var heroNext = null;
+  function showHeroes(next) {
+    resetRun();
+    mode = 'heroes';
+    heroNext = next || showMap;
+    hideScreens();
+    World.reset();
+    World.setStage(0);
+    World.setHero(progress.hero);
+    World.showDummy();
+    cam.reset(); cam.rotate(0.75, 0); // from the side, so the attack crosses the screen
+    renderHeroes();
+    show('heroScreen');
+    World.resize();
+    World.snapCamera();
+  }
+  function renderHeroes() {
+    var list = $('heroList'), cur = KMA.heroById(progress.hero) || KMA.HEROES[0];
+    list.innerHTML = '';
+    KMA.HEROES.forEach(function (h) {
+      var on = cur.id === h.id, pic = World.ok ? World.heroPicture(h.id) : null;
+      var b = document.createElement('button');
+      b.className = 'hero' + (on ? ' on' : '') + (pic ? ' pic' : '');
+      b.setAttribute('data-hero', h.id);
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+      b.innerHTML = (pic ? '<img class="himg" alt="" src="' + pic + '">' : '') +
+        '<span class="hname">' + h.name + (on ? ' ✓' : '') + '</span><span class="hpower">' + h.power + '</span>';
+      b.addEventListener('click', function () { pickHero(h.id); });
+      list.appendChild(b);
+    });
+    $('heroInfo').innerHTML = '<b>' + cur.name + ':</b> ' + cur.blurb;
+    $('btn-hero-go').textContent = (progress.heroChosen ? '✓ Play as the ' : '⚔ Start as the ') + cur.name;
+  }
+  function pickHero(id) {
+    if (!KMA.heroById(id)) return;
+    Sound.init(); Sound.click();
+    resetRun();
+    progress.hero = id; saveProgress();
+    World.reset(); World.setHero(id); World.showDummy();
+    renderHeroes();
+    // show what the hero can do on the training target
+    var rid = runId;
+    wait(0.25).then(function () { if (rid === runId && mode === 'heroes') return World.knightStrike(1, 'wobble'); });
+  }
+  function chooseHero() {
+    Sound.init(); Sound.click();
+    progress.heroChosen = true; saveProgress();
+    var next = heroNext || showMap; heroNext = null;
+    next();
   }
 
   // ---------------------------------------------------------------- guided first fight
@@ -1552,14 +1875,19 @@
   }
   function play() {
     Sound.init(); Sound.click();
-    if (!progress.tutorial) startTutorial(); else showMap();
+    var next = progress.tutorial ? showMap : startTutorial;
+    if (!progress.heroChosen) showHeroes(next); else next();
+  }
+  function training() {
+    Sound.init(); Sound.click();
+    if (!progress.heroChosen) showHeroes(startTutorial); else startTutorial();
   }
 
   // ---------------------------------------------------------------- input
   answerBtns.forEach(function (b, i) { b.addEventListener('click', function () { onAnswer(i); }); });
   $('btn-continue').addEventListener('click', function () { Sound.click(); if (continueResolver) { var r = continueResolver; continueResolver = null; r(); } });
   $('btn-play').addEventListener('click', play);
-  $('btn-help').addEventListener('click', startTutorial);
+  $('btn-help').addEventListener('click', training);
   $('btn-fight').addEventListener('click', beginLevel);
   $('btn-pause').addEventListener('click', function () { Sound.click(); pause(); });
   $('btn-resume').addEventListener('click', function () { Sound.click(); resume(); });
@@ -1574,6 +1902,8 @@
   $('btn-map-back').addEventListener('click', function () { Sound.click(); goToMenu(); });
   $('btn-armoury').addEventListener('click', function () { Sound.click(); showArmoury(); });
   $('btn-armoury-back').addEventListener('click', function () { Sound.click(); showMap(); });
+  $('btn-hero').addEventListener('click', function () { Sound.click(); showHeroes(showMap); });
+  $('btn-hero-go').addEventListener('click', chooseHero);
   $('btn-mute').addEventListener('click', function () { Sound.init(); setMuted(!settings.muted); Sound.click(); });
   $('t-normal').addEventListener('click', function () { setRelaxed(false); });
   $('t-relaxed').addEventListener('click', function () { setRelaxed(true); });
@@ -1675,7 +2005,7 @@
 
   window.KMA_APP = {
     game: game, step: step, startGame: function (i) { return playStage(i || 0, true); }, playStage: playStage, goToMenu: goToMenu,
-    showMap: showMap, mapAt: function () { return mapAt; }, walkNext: function (from) { mapWalk = { from: from, to: from + 1 }; }, showArmoury: showArmoury, startTutorial: startTutorial, pause: pause, resume: resume,
+    showMap: showMap, mapAt: function () { return mapAt; }, walkNext: function (from) { mapWalk = { from: from, to: from + 1 }; }, showArmoury: showArmoury, showHeroes: showHeroes, pickHero: pickHero, chooseHero: chooseHero, startTutorial: startTutorial, pause: pause, resume: resume,
     world: World, cam: cam, visible: visible, init3D: init3D, showCamHint: showCamHint, freeRegion: freeRegion,
     get progress() { return progress; }, set progress(p) { progress = p; saveProgress(); },
     get mode() { return mode; }, get pending() { return pendingAsk; }, get lastUnlocks() { return lastUnlocks; },

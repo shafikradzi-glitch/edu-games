@@ -227,6 +227,12 @@
   check('Progress: broken or missing saves start fresh', KMA.loadProgress(null).unlocked === 1 && KMA.loadProgress('junk').unlocked === 1 &&
     KMA.loadProgress({ unlocked: 99, stars: [9, -2] }).unlocked === 6 && KMA.loadProgress({ unlocked: 99, stars: [9, -2] }).stars[0] === 3);
   check('Progress: saving and loading keeps everything', JSON.stringify(KMA.loadProgress(JSON.parse(JSON.stringify(P)))) === JSON.stringify(P));
+  check('Heroes: five heroes, each with a name, a power and its own attack', KMA.HEROES.length === 5 && KMA.HEROES[0].id === 'knight' &&
+    KMA.HEROES.every(function (h) { return h.name && h.power && h.blurb && h.model && (h.style === 'melee' || h.style === 'ranged') && h.fx; }) &&
+    KMA.heroById('mage').fx === 'magic' && KMA.heroById('mage').right === 'w_wand' && KMA.heroById('ranger').fx === 'arrow' && !KMA.heroById('nobody'));
+  check('Heroes: a new game starts as the Knight, not yet chosen; a bad saved hero falls back to the Knight',
+    P.hero === 'knight' && P.heroChosen === false && KMA.loadProgress({ unlocked: 1, hero: 'dragon' }).hero === 'knight' &&
+    KMA.loadProgress({ unlocked: 1, hero: 'mage', heroChosen: true }).hero === 'mage' && KMA.loadProgress({ unlocked: 1, hero: 'mage', heroChosen: true }).heroChosen === true);
   check('Progress: a save that wears locked gear falls back to the starter', KMA.loadProgress({ unlocked: 1, gear: { cape: 'cape_gold' } }).gear.cape === 'cape_red');
 
   // ------------------------------------------------ 2c. stage environments and camera maths (no 3D needed)
@@ -334,8 +340,25 @@
     check('UI: title screen is shown first', app.visible('intro') && !app.visible('hud') && /0 \/ 18/.test($('bestLine').textContent));
     check('UI: no wall of How to play text any more', !$('help') && /Training/.test($('btn-help').textContent));
 
-    // ---- guided first fight
+    // ---- hero choice before the first game
     $('btn-play').click();
+    await run(0.3);
+    var heroBtns = Array.prototype.slice.call(document.querySelectorAll('#heroList .hero'));
+    check('Heroes: the first Play asks you to pick a hero', app.visible('heroScreen') && !app.visible('intro') && heroBtns.length === 5);
+    check('Heroes: the Knight is picked at first and every hero has a name and power',
+      heroBtns[0].classList.contains('on') && heroBtns.every(function (b) { return b.querySelector('.hname').textContent.length > 2 && b.querySelector('.hpower').textContent.length > 2; }));
+    check('Heroes: hero buttons and Start fit on screen and are big enough to tap',
+      heroBtns.every(function (b) { var r = b.getBoundingClientRect(); return rectOk(b) && r.height >= 44; }) && rectOk($('btn-hero-go')),
+      heroBtns.map(function (b) { var r = b.getBoundingClientRect(); return Math.round(r.top) + '-' + Math.round(r.bottom); }).join(',') + ' go ' + Math.round($('btn-hero-go').getBoundingClientRect().bottom));
+    heroBtns[1].click(); await run(0.3);
+    heroBtns = Array.prototype.slice.call(document.querySelectorAll('#heroList .hero'));
+    check('Heroes: tapping the Mage picks it and says what it does', app.progress.hero === 'mage' && heroBtns[1].classList.contains('on') && !heroBtns[0].classList.contains('on') &&
+      /Mage/.test($('heroInfo').textContent) && /Mage/.test($('btn-hero-go').textContent));
+    heroBtns[0].click(); await run(0.3);
+    $('btn-hero-go').click();
+    check('Heroes: Start remembers the choice and goes on', app.progress.heroChosen && app.progress.hero === 'knight' && !app.visible('heroScreen'));
+
+    // ---- guided first fight
     await run(0.5);
     check('Training: the first Play starts the guided fight', app.mode === 'tutorial' && app.visible('panel') && app.visible('coach') && !!app.pending);
     check('Training: a pointing hand shows which answer to tap', app.visible('hand') && inside(handPoint(), btnFor(9)), JSON.stringify(handPoint()));
@@ -716,6 +739,50 @@
     app.progress = savedP; app.goToMenu();
     check('Armoury 3D: the cape pictures show each cape\'s colour', !!(sg && sb && sr) && sg.avg[1] > sb.avg[1] - 1 && sb.avg[2] > sg.avg[2] && sr.avg[0] > sb.avg[0],
       sg && sb && sr ? JSON.stringify([sr.avg, sg.avg, sb.avg].map(function (a) { return a.map(Math.round); })) : 'missing');
+
+    // heroes: each one loads with its own weapon, can be swapped in, and attacks with its own effect
+    var startPos = D.knight.position.clone(), heroIds = KMA.HEROES.map(function (h) { return h.id; });
+    var notLoaded = [], noPicH = [];
+    heroIds.forEach(function (id) {
+      if (Wd.setHero(id) !== id || Wd.hero() !== id || !D.heroRecs[id]) notLoaded.push(id);
+      var vis = heroIds.filter(function (h) { return D.heroRecs[h] && D.heroRecs[h].root.visible; });
+      if (vis.length !== 1 || vis[0] !== id || D.knight !== D.heroRecs[id].root || D.knight.position.distanceTo(startPos) > 1e-6) notLoaded.push(id + ' shown:' + vis.join('+'));
+      if (!/^data:image\/png/.test(Wd.heroPicture(id) || '')) noPicH.push(id);
+    });
+    check('Heroes 3D: all five heroes load and swap in one at a time, in the same spot', notLoaded.length === 0, notLoaded.join(', '));
+    check('Heroes 3D: every hero has a 3D portrait', noPicH.length === 0, noPicH.join(','));
+    var R = D.heroRecs;
+    check('Heroes 3D: each hero holds their own weapon (wand, bow, axe, two daggers)', !!R.mage.wand && R.mage.wand.parent === R.mage.rh && !!R.ranger.bow && R.ranger.bow.parent === R.ranger.lh &&
+      R.barbarian.rh.children.length === 1 && R.rogue.rh.children.length === 1 && R.rogue.lh.children.length === 1);
+    var strikeBad = [];
+    for (var hi = 0; hi < heroIds.length; hi++) {
+      var hid = heroIds[hi];
+      Wd.setHero(hid);
+      app.playStage(0, true); $('btn-fight').click(); await run(1.2);
+      var kStart = D.knight.position.clone(), maxFx = 0, maxMove = 0;
+      btnFor(G.question.answer).click();
+      for (var fr = 0; fr < 60; fr++) { app.step(1 / 30); await Promise.resolve(); await Promise.resolve(); maxFx = Math.max(maxFx, Wd.fxCount()); maxMove = Math.max(maxMove, D.knight.position.distanceTo(kStart)); }
+      var hdef = KMA.heroById(hid), ls2 = Wd.lastStrike || {};
+      var ok = ls2.hero === hid && maxFx > 0 && (hdef.style === 'ranged' ? (ls2.ranged && maxMove < 0.05) : (!ls2.ranged && maxMove > 0.5));
+      if (!ok) strikeBad.push(hid + ' fx ' + maxFx + ' moved ' + maxMove.toFixed(2) + ' ranged ' + !!ls2.ranged);
+    }
+    check('Heroes 3D: every hero attacks with an effect (Mage and Ranger shoot from where they stand, the others run in)', strikeBad.length === 0, strikeBad.join(' | '));
+    // the Mage's magic starts at the tip of the wand and flies to the foe
+    Wd.setHero('mage');
+    app.playStage(0, true); $('btn-fight').click(); await run(1.2);
+    var tip = D.fx.castPoint().clone(), wandW = new T.Vector3(); R.mage.wand.getWorldPosition(wandW);
+    var chest = D.fx.foeChest(), boltStart = null, boltLate = null;
+    D.fx.projectile('magic', tip.clone(), chest, false);
+    var boltObj = function () { var o = null; D.scene.traverse(function (c) { if (c.isPointLight && c.parent && c.parent.parent === D.scene && c.parent.visible) o = c.parent; }); return o; };
+    var b0 = boltObj(); if (b0) boltStart = b0.position.clone();
+    app.step(1 / 30); app.step(1 / 30); app.step(1 / 30);
+    var b1 = boltObj(); if (b1) boltLate = b1.position.clone();
+    check('Heroes 3D: the Mage\'s magic leaves the wand tip and flies toward the foe', tip.distanceTo(wandW) < 1.0 && !!boltStart && boltStart.distanceTo(tip) < 0.3 && !!boltLate &&
+      boltLate.distanceTo(chest) < boltStart.distanceTo(chest) - 0.3, boltStart && boltLate ? boltStart.distanceTo(chest).toFixed(2) + ' -> ' + boltLate.distanceTo(chest).toFixed(2) : 'no bolt');
+    await run(1.5);
+    check('Heroes 3D: effects clear away after the attack', Wd.fxCount() === 0, Wd.fxCount());
+    Wd.setHero('knight');
+    check('Heroes 3D: the Knight comes back', Wd.hero() === 'knight' && R.knight.root.visible && !R.mage.root.visible);
 
     // training target
     app.startTutorial(); await run(0.5);

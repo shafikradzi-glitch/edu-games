@@ -292,6 +292,24 @@ body[data-stage="night"] .card, body[data-stage="graveyard"] .card { border-colo
 .gear.locked .gimg { filter: saturate(.7) brightness(.95); opacity: .85; }
 .gear.on .gimg { box-shadow: 0 0 0 3px #e0a82e; }
 @media (max-width: 560px) { .gear-row.pics { grid-template-columns: 1fr 1fr 1fr; } .gear .how { font-size: 12px; } .gear .gname { font-size: 14px; } }
+.gear-note { margin: -2px 0 6px; font-size: 13px; color: #6b5532; font-style: italic; }
+
+/* ---------- Choosing a hero (card at the side, the hero stays in view and shows the attack) ---------- */
+.hero-card h2, .hero-card .kicker { text-align: center; }
+.hero-list { flex: 1 1 auto; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 6px 0 4px; align-content: start; }
+.hero {
+  display: flex; flex-direction: column; align-items: stretch; gap: 3px; padding: 6px 5px 7px; min-height: 52px;
+  background: #fff; color: var(--ink); border: 2px solid #c9a55a; border-radius: 12px; cursor: pointer; font-family: inherit; text-align: center;
+}
+.hero .himg { width: 100%; max-width: 110px; aspect-ratio: 1; height: auto; margin: 0 auto; border-radius: 10px; border: 1px solid rgba(122,75,18,.25); display: block; }
+.hero .hname { font-weight: 800; font-size: 15px; }
+.hero .hpower { font-size: 12px; color: #6b5532; line-height: 1.15; }
+.hero.on { background: #fff3c9; border-color: #b8862b; border-width: 3px; }
+.hero.on .himg { box-shadow: 0 0 0 3px #e0a82e; }
+.hero-info { margin: 4px 0 8px; font-size: 15px; line-height: 1.3; min-height: 2.6em; flex: none; }
+#btn-hero-go { flex: none; }
+@media (max-width: 560px) { .hero .hname { font-size: 14px; } .hero-info { font-size: 14px; } }
+@media (max-height: 540px) { .hero-list { grid-template-columns: repeat(3, 1fr); } .hero .himg { max-width: 72px; } .hero-info { font-size: 13px; margin: 2px 0 6px; } }
 .unlocks { list-style: none; padding: 0; margin: 6px 0; font-weight: 800; color: #2f7a3e; font-size: 16px; }
 .unlocks li { margin: 3px 0; }
 .lv-stars { font-size: 15px !important; color: #8a6420; font-weight: 700; }
@@ -316,7 +334,10 @@ body[data-stage="night"] .card, body[data-stage="graveyard"] .card { border-colo
 .map-top h2 { margin: 0; font-size: 22px; }
 .map-stars { margin: 0; font-size: 18px; font-weight: 900; color: #b8862b; }
 .map-bottom { padding: 8px 12px 10px; }
-.map-bottom .btn-row { margin-top: 6px; }
+.map-bottom .btn-row { margin-top: 6px; flex-wrap: nowrap; gap: 8px; }
+.map-bottom .btn-row .btn { flex: 1 1 0; min-width: 0; padding-left: 8px; padding-right: 8px; white-space: nowrap; }
+@media (max-width: 380px) { .map-bottom .btn-row .btn { font-size: 16px; padding-left: 4px; padding-right: 4px; } }
+@media (max-width: 340px) { .map-bottom .btn .ico { display: none; } }
 .map-info { margin: 0; min-height: 20px; font-size: 15px; font-weight: 700; color: #6b4a14; }
 .map-pins { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
 .stage-pin {

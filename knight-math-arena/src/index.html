@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14241a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="description" content="Knight Math Arena: a 3D maths adventure. Defeat skeletons by solving addition and subtraction.">
+<title>Knight Math Arena</title>
+<style>
+/*@@CSS@@*/
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <div id="no3d" class="hidden"></div>
+  <div id="flash"></div>
+
+  <header id="hud" class="hidden">
+    <div id="hearts" role="img" aria-label="Hearts left"></div>
+    <div class="hud-mid">
+      <div id="levelLabel">Level 1</div>
+      <div class="progress"><div id="progressFill"></div></div>
+      <div id="progressText">0 / 5 skeletons</div>
+    </div>
+    <div class="hud-right">
+      <div class="score-box"><span class="lbl">Score</span><span id="score">0</span></div>
+      <button id="btn-mute" class="icon-btn" aria-label="Sound on or off" title="Sound (M)">&#128266;</button>
+      <button id="btn-pause" class="icon-btn" aria-label="Pause" title="Pause (P)">&#10074;&#10074;</button>
+    </div>
+  </header>
+
+  <div id="popups" aria-live="polite"></div>
+
+  <section id="panel" class="hidden" aria-label="Question">
+    <div class="timer" aria-hidden="true"><div id="timerFill"></div></div>
+    <div id="questionText" aria-live="polite">Get ready&hellip;</div>
+    <div id="answers">
+      <button class="answer" data-i="0" disabled><span class="key">1</span><span class="val"></span></button>
+      <button class="answer" data-i="1" disabled><span class="key">2</span><span class="val"></span></button>
+      <button class="answer" data-i="2" disabled><span class="key">3</span><span class="val"></span></button>
+      <button class="answer" data-i="3" disabled><span class="key">4</span><span class="val"></span></button>
+    </div>
+    <div id="feedback" class="hidden" aria-live="assertive">
+      <div id="fbTitle">Not quite!</div>
+      <div id="fbAnswer"></div>
+      <div id="fbExplain"></div>
+      <button id="btn-continue" class="btn primary wide">Got it! Next &#10140;</button>
+    </div>
+  </section>
+
+  <!-- Loading -->
+  <div id="loading" class="screen">
+    <div class="card">
+      <div class="kicker">Loading</div>
+      <h2>Building the arena&hellip;</h2>
+      <div class="loadbar"><div id="loadFill"></div></div>
+      <p class="small" id="loadText">Waking up the skeletons</p>
+    </div>
+  </div>
+
+  <!-- Title screen -->
+  <div id="intro" class="screen hidden">
+    <div class="card">
+      <div class="kicker">A 3D maths adventure</div>
+      <h1>Knight Math Arena</h1>
+      <p>The Skeleton Army is marching on the forest arena! Use your <b>adding</b> and <b>subtracting</b> powers to help the Knight defend it.</p>
+      <div class="btn-row">
+        <button id="btn-play" class="btn primary">&#9876; Play</button>
+        <button id="btn-help" class="btn secondary">How to play</button>
+      </div>
+      <div style="margin-top:14px">
+        <div class="small">Timer speed</div>
+        <div class="toggle" role="group" aria-label="Timer speed">
+          <button id="t-normal" class="on">Normal</button>
+          <button id="t-relaxed">Relaxed</button>
+        </div>
+      </div>
+      <p id="bestLine" class="small">Best score: 0</p>
+      <p class="small">3D models: KayKit by Kay Lousberg (CC0)</p>
+    </div>
+  </div>
+
+  <!-- How to play -->
+  <div id="help" class="screen hidden">
+    <div class="card">
+      <h2>How to play</h2>
+      <ul class="how">
+        <li><span class="ico">&#128128;</span><span>A skeleton walks toward your Knight with a maths problem.</span></li>
+        <li><span class="ico">&#128070;</span><span><b>Tap the right answer</b> before it reaches you. On a keyboard, press <b>1</b>, <b>2</b>, <b>3</b> or <b>4</b>.</span></li>
+        <li><span class="ico">&#9876;</span><span>Right answer: your Knight strikes! <b>Faster answers score more.</b></span></li>
+        <li><span class="ico">&#10084;</span><span>Wrong or too slow: you lose a heart. Read the tip to learn the trick.</span></li>
+        <li><span class="ico">&#128293;</span><span>Get answers right in a row for a <b>streak bonus</b>.</span></li>
+        <li><span class="ico">&#127984;</span><span>Clear all <b>6 levels</b> to win. Each new level gives back 1 heart. Lose all 5 hearts and it is game over.</span></li>
+      </ul>
+      <p class="small">Pause any time with the &#10074;&#10074; button or the P key.</p>
+      <div class="btn-row">
+        <button id="btn-help-back" class="btn secondary">Back</button>
+        <button id="btn-help-play" class="btn primary">&#9876; Play</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Level start -->
+  <div id="levelScreen" class="screen hidden">
+    <div class="card">
+      <div class="kicker" id="lvKicker">Level 1 of 6</div>
+      <h2 id="lvName">Forest Gate</h2>
+      <p id="lvSkill"></p>
+      <div class="tipbox"><b>Tip:</b> <span id="lvTip"></span></div>
+      <p id="lvGoal"></p>
+      <p id="lvHeart" class="newbest hidden">+1 heart for reaching a new level!</p>
+      <button id="btn-fight" class="btn primary wide">&#9876; Fight!</button>
+    </div>
+  </div>
+
+  <!-- Pause -->
+  <div id="pauseScreen" class="screen hidden">
+    <div class="card">
+      <h2>Paused</h2>
+      <p>Take a breath. The skeletons will wait.</p>
+      <div class="btn-row" style="flex-direction:column">
+        <button id="btn-resume" class="btn primary">&#9654; Resume</button>
+        <button id="btn-restart" class="btn secondary">Restart</button>
+        <button id="btn-menu" class="btn secondary">Main menu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game over / victory -->
+  <div id="endScreen" class="screen hidden">
+    <div class="card">
+      <div class="kicker" id="endKicker">Game over</div>
+      <h2 id="endTitle">The skeletons won this time</h2>
+      <div class="stars" id="endStars"></div>
+      <p id="endMsg"></p>
+      <div class="stats">
+        <div class="stat"><b id="stScore">0</b><span>Score</span></div>
+        <div class="stat"><b id="stBest">0</b><span>Best</span></div>
+        <div class="stat"><b id="stAcc">0%</b><span>Correct</span></div>
+        <div class="stat"><b id="stStreak">0</b><span>Best streak</span></div>
+      </div>
+      <p id="endNewBest" class="newbest hidden">New best score!</p>
+      <div class="btn-row">
+        <button id="btn-again" class="btn primary">&#8635; Play again</button>
+        <button id="btn-end-menu" class="btn secondary">Main menu</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!--@@VENDOR@@-->
+<!--@@ASSETS@@-->
+<script>
+/*@@LOGIC@@*/
+</script>
+<script>
+/*@@APP@@*/
+</script>
+<script>
+/*@@SELFTEST@@*/
+</script>
+</body>
+</html>

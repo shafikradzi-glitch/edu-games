@@ -31,6 +31,13 @@
     </div>
   </header>
 
+  <div id="camCtrls" class="hidden" role="group" aria-label="Camera">
+    <button id="cam-left" class="icon-btn" aria-label="Turn camera left" title="Turn camera (Left arrow)">&#10226;</button>
+    <button id="cam-right" class="icon-btn" aria-label="Turn camera right" title="Turn camera (Right arrow)">&#10227;</button>
+    <button id="cam-reset" class="icon-btn" aria-label="Reset camera" title="Reset camera (C)">&#127909;</button>
+  </div>
+  <div id="camHint" class="hidden">&#128070; Drag the screen to look around. Pinch or scroll to zoom.</div>
+
   <div id="popups" aria-live="polite"></div>
 
   <section id="panel" class="hidden" aria-label="Question">
@@ -92,6 +99,7 @@
         <li><span class="ico">&#9876;</span><span>Right answer: your Knight strikes! <b>Faster answers score more.</b></span></li>
         <li><span class="ico">&#10084;</span><span>Wrong or too slow: you lose a heart. Read the tip to learn the trick.</span></li>
         <li><span class="ico">&#128293;</span><span>Get answers right in a row for a <b>streak bonus</b>.</span></li>
+        <li><span class="ico">&#127909;</span><span><b>Drag the screen</b> to look around the fight from any side. Pinch or scroll to zoom. The &#10226; &#10227; buttons and arrow keys turn the camera too.</span></li>
         <li><span class="ico">&#127984;</span><span>Clear all <b>6 levels</b> to win. Each new level gives back 1 heart. Lose all 5 hearts and it is game over.</span></li>
       </ul>
       <p class="small">Pause any time with the &#10074;&#10074; button or the P key.</p>
@@ -107,6 +115,7 @@
     <div class="card">
       <div class="kicker" id="lvKicker">Level 1 of 6</div>
       <h2 id="lvName">Forest Gate</h2>
+      <p id="lvScene" class="scene-line"></p>
       <p id="lvSkill"></p>
       <div class="tipbox"><b>Tip:</b> <span id="lvTip"></span></div>
       <p id="lvGoal"></p>

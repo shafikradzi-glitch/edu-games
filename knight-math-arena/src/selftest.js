@@ -137,6 +137,70 @@
   var g8 = newGame(8, true); g8.nextQuestion();
   check('Relaxed timer is 1.75x longer', Math.abs(g8.timeLimit - 15 * 1.75) < 1e-9);
 
+  // ------------------------------------------------ 2b. stage environments and camera maths (no 3D needed)
+  var WD = KMA_WORLD;
+  check('Stages: one environment for each of the 6 levels, with matching names',
+    WD.STAGES.length === KMA.LEVELS.length && WD.STAGES.every(function (s, i) { return s.id === i + 1 && s.title === KMA.LEVELS[i].name; }),
+    WD.STAGES.map(function (s) { return s.title; }).join(', '));
+  function uniq(arr) { return arr.filter(function (v, i) { return arr.indexOf(v) === i; }).length; }
+  check('Stages: every stage has its own theme, sky and ground colour',
+    uniq(WD.STAGES.map(function (s) { return s.theme; })) === 6 && uniq(WD.STAGES.map(function (s) { return s.sky; })) === 6 && uniq(WD.STAGES.map(function (s) { return s.ground; })) === 6);
+  var layouts = WD.STAGES.map(WD.layout);
+  check('Stages: layouts are the same every time (no surprises between plays)', JSON.stringify(layouts) === JSON.stringify(WD.STAGES.map(WD.layout)));
+  var missingKeys = [], inZone = [], tooFew = [], tooClose = [];
+  layouts.forEach(function (lay, si) {
+    if (lay.length < 20) tooFew.push(WD.STAGES[si].title + ':' + lay.length);
+    lay.forEach(function (p) {
+      if (!window.KMA_ASSETS || !KMA_ASSETS[p.key]) missingKeys.push(p.key);
+      if (WD.inFightZone(p.x, p.z, 0.6)) inZone.push(WD.STAGES[si].title + ' ' + p.key + '@' + p.x + ',' + p.z);
+    });
+  });
+  check('Stages: every scenery piece has a 3D model in the game file', missingKeys.length === 0, missingKeys.join(','));
+  check('Stages: nothing is placed on the fighting path', inZone.length === 0, inZone.slice(0, 5).join(' | '));
+  check('Stages: each stage has at least 20 pieces of scenery', tooFew.length === 0, tooFew.join(','));
+
+  var rig = new WD.CameraRig();
+  rig.rotate(Math.PI * 2 * 3 + 0.5, 0);
+  check('Camera: turns all the way round (360° and more)', Math.abs(rig.yaw - ((WD.CAM.yaw + 0.5) % (Math.PI * 2))) < 1e-9, rig.yaw);
+  rig.rotate(0, 10); var hiP = rig.pitch; rig.rotate(0, -10);
+  check('Camera: tilt stops above the ground and below straight-down', hiP === WD.CAM.pitchMax && rig.pitch === WD.CAM.pitchMin);
+  rig.zoomBy(100); var zMax = rig.zoom; rig.zoomBy(0.0001);
+  check('Camera: zoom has limits', zMax === WD.CAM.zoomMax && rig.zoom === WD.CAM.zoomMin);
+  rig.reset();
+  check('Camera: reset goes back to the starting view', rig.isDefault());
+
+  // Pure-maths check that both fighters fit on screen from every direction:
+  // put the camera where the rig says, look at the target and test each body point against the view cone.
+  function sub(a, b) { return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }; }
+  function dot(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+  function cross(a, b) { return { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }; }
+  function norm(a) { var l = Math.sqrt(dot(a, a)); return { x: a.x / l, y: a.y / l, z: a.z / l }; }
+  var framingFails = [], lowest = 99, cases = 0;
+  [0.5, 0.8, 1.2, 1.8, 2.3].forEach(function (aspect) {
+    [0, 0.5, 1].forEach(function (k) {
+      var knight = { x: 0, z: WD.KNIGHT_Z }, skel = { x: 0.3, z: WD.SPAWN_Z + (WD.KNIGHT_Z - 1.25 - WD.SPAWN_Z) * k };
+      var f = WD.CameraRig.frame(knight, skel, aspect, 42);
+      for (var yaw = 0; yaw < 360; yaw += 15) {
+        [WD.CAM.pitchMin, WD.CAM.pitch, WD.CAM.pitchMax].forEach(function (pitch) {
+          var r = new WD.CameraRig(); r.yaw = yaw * Math.PI / 180; r.pitch = pitch;
+          var eye = r.position(f.target, f.dist); lowest = Math.min(lowest, eye.y); cases++;
+          var fwd = norm(sub(f.target, eye)), right = norm(cross(fwd, { x: 0, y: 1, z: 0 })), up = cross(right, fwd);
+          var tv = Math.tan(21 * Math.PI / 180), th = tv * aspect;
+          [knight, skel].forEach(function (c) {
+            [[-0.5, 0, 0], [0.5, 0, 0], [0, 0, -0.5], [0, 0, 0.5], [0, 2.1, 0], [0.5, 2.1, 0.5], [-0.5, 2.1, -0.5]].forEach(function (o) {
+              var v = sub({ x: c.x + o[0], y: o[1], z: c.z + o[2] }, eye), d = dot(v, fwd);
+              if (d <= 0 || Math.abs(dot(v, right) / d) > th || Math.abs(dot(v, up) / d) > tv) {
+                if (framingFails.length < 4) framingFails.push('aspect ' + aspect + ' yaw ' + yaw + ' pitch ' + pitch.toFixed(2) + ' skeleton at ' + k);
+              }
+            });
+          });
+        });
+      }
+    });
+  });
+  check('Camera: both fighters fully fit on screen from every angle (' + cases + ' views, phone to wide screen)', framingFails.length === 0, framingFails.join(' | '));
+  check('Camera: always stays above the ground', lowest > 1, lowest);
+
   // ------------------------------------------------ 3. real screens and buttons (no 3D)
   var app = window.KMA_APP, G = app.game;
   function $(id) { return document.getElementById(id); }
@@ -171,6 +235,31 @@
     check('Layout: top bar and question panel do not overlap', !overlap, JSON.stringify({ hud: [hudR.left, hudR.right, hudR.bottom], panel: [panR.left, panR.top] }));
     check('Layout: question text fits on one line', $('questionText').scrollWidth <= $('questionText').clientWidth + 1);
     check('Layout: pause and sound buttons on screen', rectOk($('btn-pause')) && rectOk($('btn-mute')));
+    var camR = $('camCtrls').getBoundingClientRect();
+    check('Layout: camera buttons on screen, clear of the top bar and question panel',
+      app.visible('camCtrls') && rectOk($('cam-reset')) && camR.top >= hudR.bottom - 14 &&
+      (camR.bottom <= panR.top || camR.right <= panR.left), JSON.stringify({ cam: [camR.left, camR.top, camR.right, camR.bottom], hudBottom: hudR.bottom, panel: [panR.left, panR.top] }));
+
+    // camera controls (they work in the background even without 3D)
+    var C = app.cam, cv = $('scene');
+    C.reset();
+    function ptr(type, id, x, y) { cv.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX: x, clientY: y, bubbles: true, isPrimary: id === 1 })); }
+    var y0 = C.yaw;
+    ptr('pointerdown', 1, 200, 200); ptr('pointermove', 1, 120, 200); ptr('pointerup', 1, 120, 200);
+    check('Camera: dragging sideways turns the camera', Math.abs(C.yaw - y0) > 0.3, C.yaw);
+    var p0 = C.pitch;
+    ptr('pointerdown', 1, 200, 200); ptr('pointermove', 1, 200, 240); ptr('pointerup', 1, 200, 240);
+    check('Camera: dragging up and down tilts the camera', C.pitch > p0);
+    var z0 = C.zoom;
+    ptr('pointerdown', 1, 100, 200); ptr('pointerdown', 2, 200, 200); ptr('pointermove', 2, 300, 200); ptr('pointerup', 1, 100, 200); ptr('pointerup', 2, 300, 200);
+    check('Camera: pinching out zooms in', C.zoom < z0, C.zoom);
+    z0 = C.zoom; cv.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true }));
+    check('Camera: mouse wheel zooms', C.zoom > z0);
+    var y1 = C.yaw; key('ArrowLeft'); var y2 = C.yaw; $('cam-right').click();
+    check('Camera: arrow keys and turn buttons work', Math.abs(y2 - y1) > 0.1 && Math.abs(C.yaw - y2) > 0.3);
+    var phaseBefore = G.phase, answeredBefore = G.totalAnswered;
+    $('cam-reset').click();
+    check('Camera: reset button restores the view and does not answer the question', C.isDefault() && G.phase === phaseBefore && G.totalAnswered === answeredBefore);
 
     var before = G.score;
     var good = btnFor(G.question.answer);
@@ -249,6 +338,63 @@
     check('UI: Main menu returns to the title screen', app.visible('intro') && !app.visible('hud') && !app.visible('panel'));
   }
 
+  // ------------------------------------------------ 4. the real 3D stages and camera
+  async function world3DTests() {
+    try { await app.init3D(); } catch (err) { check('3D: arena loads (WebGL)', false, err && err.message); return; }
+    var Wd = app.world, D = Wd.debug, T = D.THREE;
+    check('3D: arena loads (WebGL)', Wd.ok);
+    // play a real level so the top bar and panel are on screen like in a game
+    $('btn-play').click(); $('btn-fight').click();
+    await run(1.5);
+    var zone = new T.Box3(new T.Vector3(WD.FIGHT_ZONE.xMin + 0.3, -1, WD.FIGHT_ZONE.zMin + 0.6), new T.Vector3(WD.FIGHT_ZONE.xMax - 0.3, 3, WD.FIGHT_ZONE.zMax - 0.6));
+    var hidden = [], offScreen = [], onPath = [], loaded = [];
+    var v = new T.Vector3(), ray = new T.Ray(), hitP = new T.Vector3();
+    for (var si = 0; si < WD.STAGES.length; si++) {
+      Wd.setStage(si);
+      var props = D.props(si), st = WD.STAGES[si];
+      if (props.length !== layouts[si].length || D.stageGroups.filter(function (g) { return g.visible; }).length !== 1 ||
+          D.scene.background.getHex() !== st.sky || D.groundColor() !== st.ground) loaded.push(st.title);
+      props.forEach(function (p) { if (p.box.intersectsBox(zone)) onPath.push(st.title + ' ' + p.key); });
+      D.skeleton.visible = true;
+      for (var yaw = 0; yaw < 360; yaw += 30) {
+        for (var pi = 0; pi < 3; pi++) {
+          for (var ap = 0; ap <= 1; ap += 0.5) {
+            app.cam.reset(); app.cam.yaw = yaw * Math.PI / 180; app.cam.pitch = [WD.CAM.pitchMin, WD.CAM.pitch, WD.CAM.pitchMax][pi];
+            D.setApproach(ap); Wd.snapCamera();
+            var reg = D.region(), cam3 = D.camera;
+            [D.knight, D.skeleton].forEach(function (who, wi) {
+              [0.3, 1.9].forEach(function (hgt) {
+                v.set(who.position.x, hgt, who.position.z).project(cam3);
+                var sx = (v.x + 1) / 2 * reg.w, sy = (1 - v.y) / 2 * reg.h;
+                if (sx < -2 || sx > reg.vw + 2 || sy < reg.top - 2 || sy > reg.top + reg.vh + 2) {
+                  if (offScreen.length < 4) offScreen.push(st.title + ' yaw ' + yaw + ' ' + (wi ? 'skeleton' : 'knight') + ' at ' + Math.round(sx) + ',' + Math.round(sy));
+                }
+                // anything between the camera and the fighter must have faded away
+                var aim = new T.Vector3(who.position.x, hgt, who.position.z), len = aim.distanceTo(cam3.position);
+                ray.set(cam3.position, aim.clone().sub(cam3.position).normalize());
+                props.forEach(function (p) {
+                  var blocks = p.box.containsPoint(cam3.position) || (ray.intersectBox(p.box, hitP) && hitP.distanceTo(cam3.position) < len - 0.3);
+                  if (blocks && p.fade > 0.3 && hidden.length < 4) hidden.push(st.title + ' yaw ' + yaw + ' ' + p.key + ' in front of the ' + (wi ? 'skeleton' : 'knight'));
+                });
+              });
+            });
+          }
+        }
+      }
+    }
+    check('3D: each stage builds its own scenery, sky and ground', loaded.length === 0, loaded.join(','));
+    check('3D: no scenery stands on the fighting path in any stage', onPath.length === 0, onPath.slice(0, 5).join(' | '));
+    check('3D: Knight and skeleton on screen from every camera angle in all 6 stages (648 views)', offScreen.length === 0, offScreen.join(' | '));
+    check('3D: scenery in front of a fighter always fades out (nothing hides them)', hidden.length === 0, hidden.join(' | '));
+    // stage follows the level
+    app.startGame();
+    check('3D: Level 1 uses the forest stage', Wd.stage === 0 && document.body.getAttribute('data-stage') === 'forest');
+    G.levelIndex = 3; G.phase = 'resolving'; G.correctInLevel = 0;
+    app.goToMenu();
+    check('3D: main menu shows the first stage again', Wd.stage === 0);
+    app.cam.reset();
+  }
+
   function finish() {
     var pass = failures === 0;
     document.title = (pass ? 'TESTS PASS' : 'TESTS FAIL') + ' (' + (results.length - failures) + '/' + results.length + ')';
@@ -262,5 +408,9 @@
     try { if (savedBest === null) localStorage.removeItem('kma_best'); else localStorage.setItem('kma_best', savedBest); } catch (e) {}
   }
 
-  uiTests().then(finish, function (err) { check('UI tests crashed', false, err && err.stack); finish(); });
+  uiTests()
+    .catch(function (err) { check('UI tests crashed', false, err && err.stack); })
+    .then(function () { return /no3d/.test(location.hash) ? null : world3DTests(); })
+    .catch(function (err) { check('3D tests crashed', false, err && err.stack); })
+    .then(finish);
 })();

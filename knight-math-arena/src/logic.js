@@ -11,7 +11,7 @@ var KMA = (function () {
   var LEVELS = [
     { id: 1, name: 'Forest Gate', skill: 'Add and subtract numbers up to 20', goal: 5, time: 15,
       tip: 'Start from the bigger number and count on: 8 + 15 → 15, 16, 17 … 23.' },
-    { id: 2, name: 'Mossy Path', skill: 'Two-digit numbers', goal: 6, time: 18,
+    { id: 2, name: 'Village Square', skill: 'Two-digit numbers', goal: 6, time: 18,
       tip: 'Add the tens first, then the ones: 34 + 25 → 34 + 20 = 54, then 54 + 5 = 59.' },
     { id: 3, name: 'Old Bridge', skill: 'Carrying and borrowing', goal: 6, time: 20,
       tip: 'When the ones make 10 or more, carry a ten: 47 + 38 → 40 + 30 = 70, 7 + 8 = 15, 70 + 15 = 85.' },

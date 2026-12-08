@@ -1,6 +1,6 @@
 # Knight Math Arena
 
-A small 3D maths game for children aged 10 to 12. A Knight defends the forest arena from a Skeleton Army by solving addition and subtraction problems.
+A small 3D maths game for children aged 10 to 12. A Knight fights a Skeleton Army across six themed stages by solving addition and subtraction problems.
 
 ## Play or install
 
@@ -25,16 +25,43 @@ How the apps are built is explained in [`app/README.md`](app/README.md).
 - There are 6 levels: sums up to 20, two-digit numbers, carrying and borrowing, missing numbers, three-digit numbers, then a mixed level with two-step sums. Each new level gives back 1 heart.
 - The game has a Normal or Relaxed timer, pause, sound on/off, a best score and a Play again button.
 
+## Stages
+
+Each level has its own place, built from KayKit models, with its own sky, light and ground colours:
+
+| Level | Stage | What is there |
+| --- | --- | --- |
+| 1 | Forest Gate | Trees, bushes, rocks and a training target |
+| 2 | Village Square | Houses, a tavern, market, well and windmill |
+| 3 | Old Bridge | A river with a bridge, a watermill and lily pads |
+| 4 | Bone Yard | Ruined houses, broken fences and blue lanterns at dusk |
+| 5 | Castle Ruins | Castle walls, a gate and towers |
+| 6 | Skeleton King's Hall | A castle at night lit by flickering torches |
+
+Props are placed away from the fighting path, so nothing stands between the Knight and the skeleton.
+
+## Camera
+
+The camera always keeps the Knight and the skeleton in view, from any angle:
+
+- **Drag or swipe** on the scene to turn the camera around the fight and tilt it up or down.
+- **Pinch or mouse wheel** to zoom in and out.
+- **Arrow keys** turn and tilt, **+ / -** zoom, **C** resets the view.
+- The buttons on the left turn the camera left or right, or reset it.
+
+If a tree or wall gets between the camera and a fighter, it turns see-through until the view is clear again.
+
 ## Tests
 
-Open the game with `#selftest` at the end of the address (for example `KnightMathArena.html#selftest`). It runs 63 checks: question generation for every level, scoring, levels, game over, winning, replay, pause and the on-screen layout. The tab title shows `TESTS PASS` or `TESTS FAIL`.
+Open the game with `#selftest` at the end of the address (for example `KnightMathArena.html#selftest`). It runs 89 checks: question generation for every level, scoring, levels, game over, winning, replay, pause, the on-screen layout, the camera controls, and the six stages. For each stage it checks that no prop stands on the fighting path and, from 648 camera angles, that both fighters stay on screen and any prop in the way turns see-through. Add `#selftest-no3d` to skip the 3D checks. The tab title shows `TESTS PASS` or `TESTS FAIL`.
 
 ## Changing the game
 
 | File | What it holds |
 | --- | --- |
 | `src/logic.js` | Levels, question types, timers and scoring |
-| `src/app.js` | Screens, controls, 3D scene, animations and sound |
+| `src/app.js` | Screens, controls, 3D scene, camera, animations and sound |
+| `src/stages.js` | The six stage layouts and the camera framing maths |
 | `src/style.css` | Layout, including the phone and landscape layouts |
 | `src/index.html` | Page structure and text |
 | `src/selftest.js` | The built-in tests |

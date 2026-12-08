@@ -1,0 +1,53 @@
+{
+  "name": "knight-math-arena",
+  "productName": "Knight Math Arena",
+  "version": "1.0.0",
+  "description": "A 3D maths adventure for children aged 10 to 12.",
+  "author": "edu-games",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/shafikradzi-glitch/edu-games"
+  },
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "io.github.shafikradzi-glitch.knightmatharena",
+    "productName": "Knight Math Arena",
+    "copyright": "Game code MIT. 3D models by KayKit (CC0).",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.js",
+      "www/**/*"
+    ],
+    "icon": "../icons/icon-1024.png",
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "../icons/icon-1024.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Knight Math Arena",
+      "artifactName": "KnightMathArena-Setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "KnightMathArena-Portable.${ext}"
+    }
+  }
+}

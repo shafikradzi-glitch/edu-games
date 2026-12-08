@@ -2,7 +2,20 @@
 
 A small 3D maths game for children aged 10 to 12. A Knight defends the forest arena from a Skeleton Army by solving addition and subtraction problems.
 
-**Play:** download `KnightMathArena.html` and open it in any modern browser, on a computer or a phone. It is one self-contained file and works offline.
+## Play or install
+
+- **Play in the browser or install it as an app (phones, tablets, computers):** https://shafikradzi-glitch.github.io/edu-games/
+  - Android or Chrome/Edge on a computer: tap **Install game** on the title screen.
+  - iPhone or iPad: open the page in Safari, tap **Share**, then **Add to Home Screen**.
+  - After the first visit it works offline.
+- **Download the app file** from the [latest release](https://github.com/shafikradzi-glitch/edu-games/releases/latest):
+  - `KnightMathArena-Setup.exe`: Windows installer (adds a desktop shortcut).
+  - `KnightMathArena-Portable.exe`: Windows, runs without installing (good for school PCs and USB sticks).
+  - `KnightMathArena.apk`: Android. Open it on the phone and allow installing unknown apps when asked.
+  - `KnightMathArena.html`: one self-contained file that runs in any modern browser, offline.
+
+Windows may say "Windows protected your PC" because the app isn't signed: click **More info**, then **Run anyway**.
+How the apps are built is explained in [`app/README.md`](app/README.md).
 
 ## How it plays
 
@@ -27,6 +40,7 @@ Open the game with `#selftest` at the end of the address (for example `KnightMat
 | `src/selftest.js` | The built-in tests |
 | `assets/` | KayKit models and animations used in the game |
 | `vendor/` | three.js r147 (MIT licence) |
+| `app/` | Web app, Windows app and Android app packaging ([details](app/README.md)) |
 
 After editing, rebuild the single HTML file on Windows:
 

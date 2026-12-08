@@ -1,0 +1,6 @@
+# Generated while building the apps (see app/README.md)
+node_modules/
+www/
+desktop/release/
+android/android/
+android/assets/

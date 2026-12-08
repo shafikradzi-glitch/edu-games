@@ -76,7 +76,7 @@
     <div class="card">
       <div class="kicker">A 3D maths adventure</div>
       <h1>Knight Math Arena</h1>
-      <p>The Skeleton Army is marching on the kingdom! Use your <b>adding</b> and <b>subtracting</b> powers to help the Knight win back six lands and face the Skeleton King.</p>
+      <p>The Skeleton Army is marching on the kingdom! Use your <b>adding</b> and <b>subtracting</b> powers to help your hero win back six lands and face the Skeleton King.</p>
       <div class="btn-row">
         <button id="btn-play" class="btn primary">&#9876; Play</button>
         <button id="btn-help" class="btn secondary">Training fight</button>
@@ -104,16 +104,27 @@
       <p id="mapInfo" class="map-info" aria-live="polite"></p>
       <div class="btn-row">
         <button id="btn-map-back" class="btn secondary">Back</button>
-        <button id="btn-armoury" class="btn primary">&#128737; Armoury</button>
+        <button id="btn-hero" class="btn secondary"><span class="ico">&#129464; </span>Hero</button>
+        <button id="btn-armoury" class="btn primary"><span class="ico">&#128737; </span>Armoury</button>
       </div>
     </div>
   </div>
 
-  <!-- Armoury -->
-  <div id="armouryScreen" class="screen side hidden">
+  <!-- Choosing a hero -->
+  <div id="heroScreen" class="screen side hidden">
+    <div class="card hero-card">
+      <div class="kicker">Choose your hero</div>
+      <h2>Who will save the kingdom?</h2>
+      <div id="heroList" class="hero-list" role="radiogroup" aria-label="Heroes"></div>
+      <p id="heroInfo" class="hero-info" aria-live="polite"></p>
+      <button id="btn-hero-go" class="btn primary wide">&#9876; Start the adventure</button>
+    </div>
+  </div>
+
+  <!-- Armoury -->  <div id="armouryScreen" class="screen side hidden">
     <div class="card armoury-card">
       <div class="kicker">Armoury</div>
-      <h2>Dress your Knight</h2>
+      <h2 id="armouryTitle">Dress your Knight</h2>
       <p class="small">Every item is earned by playing. Each one says how.</p>
       <div id="armouryList"></div>
       <button id="btn-armoury-back" class="btn secondary wide">&#128506; Back to the map</button>

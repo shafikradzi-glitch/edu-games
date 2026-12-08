@@ -414,10 +414,26 @@ var KMA = (function () {
   ];
   var SLOTS = ['cape', 'shield', 'sword'];
 
+  // Heroes the player can choose before the adventure. All are open from the start; each fights in its own way.
+  // style: 'melee' heroes step up to the foe, 'ranged' heroes attack from their guard spot.
+  var HEROES = [
+    { id: 'knight', name: 'Knight', model: 'knight', style: 'melee', fx: 'slash', power: 'Sword and shield',
+      blurb: 'Brave and steady. The sword strikes with a golden flash. Wears all the Armoury gear.' },
+    { id: 'mage', name: 'Mage', model: 'h_mage', style: 'ranged', fx: 'magic', right: 'w_wand', power: 'Magic wand',
+      blurb: 'Swings the magic wand and sends a glowing bolt flying at the skeleton.' },
+    { id: 'barbarian', name: 'Barbarian', model: 'h_barbarian', style: 'melee', fx: 'smash', right: 'w_axe2', power: 'Giant axe',
+      blurb: 'Smashes down a giant axe. The ground shakes with a shock wave.' },
+    { id: 'ranger', name: 'Ranger', model: 'h_ranger', style: 'ranged', fx: 'arrow', left: 'w_bow', power: 'Bow and arrows',
+      blurb: 'Draws the bow and shoots a speeding arrow from far away.' },
+    { id: 'rogue', name: 'Rogue', model: 'h_rogue', style: 'melee', fx: 'dagger', right: 'w_dagger', left: 'w_dagger', power: 'Twin daggers',
+      blurb: 'Quick and sneaky. Two daggers flash in a green cross.' }
+  ];
+  function heroById(id) { for (var i = 0; i < HEROES.length; i++) if (HEROES[i].id === id) return HEROES[i]; return null; }
+
   function newProgress() {
     return { v: 1, unlocked: 1, stars: [0, 0, 0, 0, 0, 0], bosses: [false, false, false, false, false, false],
       flawless: [false, false, false, false, false, false], best: [0, 0, 0, 0, 0, 0],
-      gear: { cape: 'cape_red', shield: 'shield_badge', sword: 'sword_knight' }, tutorial: false };
+      gear: { cape: 'cape_red', shield: 'shield_badge', sword: 'sword_knight' }, tutorial: false, hero: 'knight', heroChosen: false };
   }
   // Takes whatever was saved (maybe nothing, maybe broken) and returns clean progress.
   function loadProgress(saved) {
@@ -431,6 +447,8 @@ var KMA = (function () {
       if (Array.isArray(saved[k])) for (var i = 0; i < n; i++) p[k][i] = !!saved[k][i];
     });
     p.tutorial = !!saved.tutorial;
+    if (heroById(saved.hero)) p.hero = saved.hero;
+    p.heroChosen = !!saved.heroChosen;
     if (saved.gear) SLOTS.forEach(function (s) {
       var it = gearById(saved.gear[s]);
       if (it && it.slot === s && gearEarned(p, it)) p.gear[s] = it.id;
@@ -470,7 +488,7 @@ var KMA = (function () {
   }
 
   return {
-    MAX_HEARTS: MAX_HEARTS, LEVELS: LEVELS, BOSSES: BOSSES, MINUS: MINUS, GEAR: GEAR, SLOTS: SLOTS,
+    MAX_HEARTS: MAX_HEARTS, LEVELS: LEVELS, BOSSES: BOSSES, MINUS: MINUS, GEAR: GEAR, SLOTS: SLOTS, HEROES: HEROES, heroById: heroById,
     mulberry32: mulberry32, generateQuestion: generateQuestion, bossQuestion: bossQuestion, similarQuestion: similarQuestion,
     makeChoices: makeChoices, jumpExplain: jumpExplain, mistakeReason: mistakeReason, starsFor: starsFor, Game: Game,
     newProgress: newProgress, loadProgress: loadProgress, recordStage: recordStage, totalStars: totalStars,

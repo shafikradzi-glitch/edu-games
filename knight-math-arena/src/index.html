@@ -37,10 +37,13 @@
     <button id="cam-reset" class="icon-btn" aria-label="Reset camera" title="Reset camera (C)">&#127909;</button>
   </div>
   <div id="camHint" class="hidden">&#128070; Drag the screen to look around. Pinch or scroll to zoom.</div>
+  <div id="coach" class="hidden" role="status" aria-live="polite"></div>
+  <div id="hand" class="hidden" aria-hidden="true">&#128070;</div>
 
   <div id="popups" aria-live="polite"></div>
 
   <section id="panel" class="hidden" aria-label="Question">
+    <div id="practiceTag" class="hidden">Try one like it: no heart at risk</div>
     <div class="timer" aria-hidden="true"><div id="timerFill"></div></div>
     <div id="questionText" aria-live="polite">Get ready&hellip;</div>
     <div id="answers">
@@ -51,6 +54,7 @@
     </div>
     <div id="feedback" class="hidden" aria-live="assertive">
       <div id="fbTitle">Not quite!</div>
+      <div id="fbChosen"></div>
       <div id="fbAnswer"></div>
       <div id="fbExplain"></div>
       <button id="btn-continue" class="btn primary wide">Got it! Next &#10140;</button>
@@ -72,10 +76,10 @@
     <div class="card">
       <div class="kicker">A 3D maths adventure</div>
       <h1>Knight Math Arena</h1>
-      <p>The Skeleton Army is marching on the forest arena! Use your <b>adding</b> and <b>subtracting</b> powers to help the Knight defend it.</p>
+      <p>The Skeleton Army is marching on the kingdom! Use your <b>adding</b> and <b>subtracting</b> powers to help the Knight win back six lands and face the Skeleton King.</p>
       <div class="btn-row">
         <button id="btn-play" class="btn primary">&#9876; Play</button>
-        <button id="btn-help" class="btn secondary">How to play</button>
+        <button id="btn-help" class="btn secondary">Training fight</button>
       </div>
       <div style="margin-top:14px">
         <div class="small">Timer speed</div>
@@ -84,29 +88,33 @@
           <button id="t-relaxed">Relaxed</button>
         </div>
       </div>
-      <p id="bestLine" class="small">Best score: 0</p>
+      <p id="bestLine" class="small">Stars collected: 0 / 18</p>
       <p class="small">3D models: KayKit by Kay Lousberg (CC0)</p>
     </div>
   </div>
 
-  <!-- How to play -->
-  <div id="help" class="screen hidden">
-    <div class="card">
-      <h2>How to play</h2>
-      <ul class="how">
-        <li><span class="ico">&#128128;</span><span>A skeleton walks toward your Knight with a maths problem.</span></li>
-        <li><span class="ico">&#128070;</span><span><b>Tap the right answer</b> before it reaches you. On a keyboard, press <b>1</b>, <b>2</b>, <b>3</b> or <b>4</b>.</span></li>
-        <li><span class="ico">&#9876;</span><span>Right answer: your Knight strikes! <b>Faster answers score more.</b></span></li>
-        <li><span class="ico">&#10084;</span><span>Wrong or too slow: you lose a heart. Read the tip to learn the trick.</span></li>
-        <li><span class="ico">&#128293;</span><span>Get answers right in a row for a <b>streak bonus</b>.</span></li>
-        <li><span class="ico">&#127909;</span><span><b>Drag the screen</b> to look around the fight from any side. Pinch or scroll to zoom. The &#10226; &#10227; buttons and arrow keys turn the camera too.</span></li>
-        <li><span class="ico">&#127984;</span><span>Clear all <b>6 levels</b> to win. Each new level gives back 1 heart. Lose all 5 hearts and it is game over.</span></li>
-      </ul>
-      <p class="small">Pause any time with the &#10074;&#10074; button or the P key.</p>
+  <!-- Kingdom map -->
+  <div id="mapScreen" class="screen hidden">
+    <div class="card map-card">
+      <div class="kicker">Kingdom map</div>
+      <h2>Choose a stage</h2>
+      <p id="mapStars" class="map-stars">★ 0 / 18 stars</p>
+      <div id="mapList" class="map-list"></div>
       <div class="btn-row">
-        <button id="btn-help-back" class="btn secondary">Back</button>
-        <button id="btn-help-play" class="btn primary">&#9876; Play</button>
+        <button id="btn-map-back" class="btn secondary">Back</button>
+        <button id="btn-armoury" class="btn primary">&#128737; Armoury</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Armoury -->
+  <div id="armouryScreen" class="screen side hidden">
+    <div class="card armoury-card">
+      <div class="kicker">Armoury</div>
+      <h2>Dress your Knight</h2>
+      <p class="small">Every item is earned by playing. Each one says how.</p>
+      <div id="armouryList"></div>
+      <button id="btn-armoury-back" class="btn secondary wide">&#128506; Back to the map</button>
     </div>
   </div>
 
@@ -119,7 +127,7 @@
       <p id="lvSkill"></p>
       <div class="tipbox"><b>Tip:</b> <span id="lvTip"></span></div>
       <p id="lvGoal"></p>
-      <p id="lvHeart" class="newbest hidden">+1 heart for reaching a new level!</p>
+      <p id="lvStars" class="lv-stars"></p>
       <button id="btn-fight" class="btn primary wide">&#9876; Fight!</button>
     </div>
   </div>
@@ -131,8 +139,8 @@
       <p>Take a breath. The skeletons will wait.</p>
       <div class="btn-row" style="flex-direction:column">
         <button id="btn-resume" class="btn primary">&#9654; Resume</button>
-        <button id="btn-restart" class="btn secondary">Restart</button>
-        <button id="btn-menu" class="btn secondary">Main menu</button>
+        <button id="btn-restart" class="btn secondary">Restart stage</button>
+        <button id="btn-menu" class="btn secondary">&#128506; Kingdom map</button>
       </div>
     </div>
   </div>
@@ -144,7 +152,8 @@
       <h2 id="endTitle">The skeletons won this time</h2>
       <div class="stars" id="endStars"></div>
       <p id="endMsg"></p>
-      <div class="stats">
+      <ul id="endUnlocks" class="unlocks"></ul>
+      <div class="stats" id="endStats">
         <div class="stat"><b id="stScore">0</b><span>Score</span></div>
         <div class="stat"><b id="stBest">0</b><span>Best</span></div>
         <div class="stat"><b id="stAcc">0%</b><span>Correct</span></div>
@@ -152,8 +161,9 @@
       </div>
       <p id="endNewBest" class="newbest hidden">New best score!</p>
       <div class="btn-row">
-        <button id="btn-again" class="btn primary">&#8635; Play again</button>
-        <button id="btn-end-menu" class="btn secondary">Main menu</button>
+        <button id="btn-next" class="btn primary">Next stage &#10140;</button>
+        <button id="btn-again" class="btn secondary">&#8635; Try again</button>
+        <button id="btn-end-map" class="btn secondary">&#128506; Map</button>
       </div>
     </div>
   </div>

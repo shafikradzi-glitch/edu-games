@@ -39,7 +39,7 @@ button { font-family: inherit; }
 #levelLabel { font-weight: 800; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .progress { height: 10px; background: rgba(255, 255, 255, 0.25); border-radius: 6px; overflow: hidden; margin: 3px auto 1px; max-width: 320px; }
 #progressFill { height: 100%; width: 0; background: var(--gold); border-radius: 6px; transition: width .4s; }
-#progressText { font-size: 12px; opacity: .9; }
+#progressText { font-size: 13px; }
 .hud-right { display: flex; align-items: center; gap: 6px; flex: none; }
 .score-box { text-align: right; line-height: 1; padding-right: 4px; }
 .score-box .lbl { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; opacity: .85; }
@@ -133,7 +133,7 @@ button:focus-visible { outline: 4px solid #4fb3ff; outline-offset: 2px; }
 .toggle { display: inline-flex; background: #e9dfc4; border-radius: 12px; padding: 4px; gap: 4px; margin-top: 6px; }
 .toggle button { border: none; background: transparent; padding: 8px 14px; border-radius: 9px; font-weight: 800; font-size: 15px; color: var(--ink); cursor: pointer; min-height: 40px; }
 .toggle button.on { background: var(--gold); box-shadow: 0 2px 0 var(--gold-dark); }
-.small { font-size: 13px !important; opacity: .75; }
+.small { font-size: 15px !important; color: #5a4630; }
 .stars { font-size: 44px; letter-spacing: 6px; margin: 4px 0; }
 .stars .off { filter: grayscale(1); opacity: .3; }
 .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
@@ -151,9 +151,9 @@ button:focus-visible { outline: 4px solid #4fb3ff; outline-offset: 2px; }
   position: absolute; z-index: 5; left: calc(10px + var(--sal)); top: calc(70px + var(--sat));
   display: flex; flex-direction: column; gap: 8px;
 }
-#camCtrls .icon-btn { width: 40px; height: 40px; font-size: 19px; }
+#camCtrls .icon-btn { width: 48px; height: 48px; font-size: 21px; }
 #camHint {
-  position: absolute; z-index: 6; left: 50%; top: 34%; transform: translateX(-50%); max-width: 86%;
+  position: absolute; z-index: 6; left: 50%; top: 34%; transform: translateX(-50%); max-width: 86%; width: max-content;
   background: rgba(0,0,0,.65); color: #fff; padding: 10px 16px; border-radius: 14px; font-weight: 700;
   font-size: clamp(14px, 3.8vw, 18px); text-align: center; pointer-events: none; animation: fadeHint 4.5s forwards;
 }
@@ -228,4 +228,109 @@ body[data-stage="night"] .card, body[data-stage="graveyard"] .card { border-colo
 }
 @media (prefers-reduced-motion: reduce) {
   .popup, #flash.on, .shake { animation-duration: .01s; }
+}
+
+/* ---------- Right / wrong marks (not colour alone) ---------- */
+.answer.right::after, .answer.wrong::after {
+  position: absolute; top: 4px; right: 8px; font-size: 22px; line-height: 1; font-weight: 900;
+}
+.answer.right::after { content: "\2713"; }
+.answer.wrong::after { content: "\2717"; }
+#questionText .blank.filled { background: var(--green); color: #fff; }
+
+/* ---------- Boss fight ---------- */
+#hud.boss #progressFill { background: #e0533d; }
+#hud.boss #progressText { font-weight: 800; color: #ffd9a8; }
+.popup.boss { color: #ffb0a0; text-shadow: 0 3px 0 #5a1010, 0 0 14px rgba(0,0,0,.6); }
+
+/* ---------- Mistake feedback and "try one like it" ---------- */
+#fbChosen { font-size: clamp(16px, 4.2vw, 20px); font-weight: 700; color: #ffe1b3; margin: 2px 0 4px; }
+#practiceTag {
+  text-align: center; font-weight: 800; font-size: clamp(15px, 4vw, 18px); color: #3a2a10;
+  background: var(--gold); border-radius: 10px; padding: 5px 10px; margin-bottom: 8px;
+}
+#panel.notimer .timer { visibility: hidden; height: 4px; }
+
+/* ---------- Training coach ---------- */
+#coach {
+  position: absolute; z-index: 7; transform: translateX(-50%); width: max-content;
+  background: var(--card); color: var(--ink); border: 3px solid #c9a55a; border-radius: 16px;
+  padding: 10px 14px; font-weight: 800; font-size: clamp(15px, 4vw, 19px); line-height: 1.3; text-align: center;
+  box-shadow: 0 6px 16px rgba(0,0,0,.35); pointer-events: none;
+}
+#hand {
+  position: absolute; z-index: 8; font-size: 44px; pointer-events: none; transform: translate(-30%, 0);
+  filter: drop-shadow(0 3px 3px rgba(0,0,0,.5)); animation: point 0.9s ease-in-out infinite;
+}
+@keyframes point { 0%, 100% { margin-top: 10px; } 50% { margin-top: 0; } }
+
+/* ---------- Kingdom map ---------- */
+.map-stars { font-size: 20px !important; font-weight: 900; color: #b8862b; margin: 0 0 8px !important; }
+.map-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.stage-pin {
+  display: flex; align-items: center; gap: 10px; text-align: left; min-height: 64px; padding: 8px 10px;
+  background: #fff; color: var(--ink); border: 3px solid #c9a55a; border-radius: 14px; cursor: pointer;
+  box-shadow: 0 4px 0 #b9a77a; font-family: inherit;
+}
+.stage-pin:active { transform: translateY(2px); box-shadow: 0 2px 0 #b9a77a; }
+.stage-pin .num {
+  flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--gold); color: #3a2a10;
+  font-weight: 900; font-size: 19px; display: flex; align-items: center; justify-content: center;
+}
+.stage-pin { min-width: 0; }
+.stage-pin .info { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.stage-pin .nm { font-weight: 800; font-size: 16px; line-height: 1.15; }
+.stage-pin .st { color: #d49a1c; font-size: 20px; letter-spacing: 2px; }
+.stage-pin .lock { font-size: 13px; color: #6b5532; }
+.stage-pin .badge { flex: none; font-size: 22px; }
+.stage-pin.locked { background: #e9e2d0; border-color: #b9ae94; box-shadow: none; cursor: default; }
+.stage-pin.locked .num { background: #c9c0aa; color: #6b6150; }
+.stage-pin.cleared { border-color: #3fae5a; }
+.stage-pin[data-theme="graveyard"] .num, .stage-pin[data-theme="night"] .num { background: #a99ae0; }
+
+/* ---------- Armoury (card at the side so the Knight stays in view) ---------- */
+.screen.side { background: transparent; pointer-events: none; }
+.screen.side .card { pointer-events: auto; margin: auto 0 auto auto; max-width: 420px; max-height: 100%; text-align: left; display: flex; flex-direction: column; overflow: hidden; }
+#armouryList { flex: 1 1 auto; min-height: 0; overflow: auto; margin-bottom: 10px; }
+#btn-armoury-back { flex: none; }
+.armoury-card h2, .armoury-card .kicker { text-align: center; }
+.armoury-card h3 { margin: 10px 0 6px; font-size: 18px; color: #7a4b12; }
+.gear-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.gear {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 7px 9px; min-height: 52px;
+  background: #fff; color: var(--ink); border: 2px solid #c9a55a; border-radius: 12px; cursor: pointer; font-family: inherit; position: relative;
+}
+.gear .gname { font-weight: 800; font-size: 15px; }
+.gear .how { font-size: 13px; color: #6b5532; line-height: 1.2; }
+.gear .swatch { position: absolute; top: 8px; right: 8px; width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(0,0,0,.25); }
+.gear.on { background: #fff3c9; border-color: #b8862b; border-width: 3px; }
+.gear.locked { background: #eee8d8; border-color: #c4baa2; cursor: default; }
+.gear.locked .gname { color: #6b6150; }
+.unlocks { list-style: none; padding: 0; margin: 6px 0; font-weight: 800; color: #2f7a3e; font-size: 16px; }
+.unlocks li { margin: 3px 0; }
+.lv-stars { font-size: 15px !important; color: #8a6420; font-weight: 700; }
+.shake { animation: shake .4s; }
+
+@media (max-width: 560px) {
+  .stage-pin { min-height: 52px; padding: 6px 8px; gap: 6px; }
+  .stage-pin .nm { font-size: 15px; }
+  .stage-pin .num { width: 30px; height: 30px; font-size: 17px; }
+  .screen.side .card { margin: auto 0 0 0; max-width: none; max-height: 58%; }
+}
+@media (max-height: 540px) {
+  .map-list { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .stage-pin { min-height: 48px; padding: 5px 8px; }
+  .stage-pin .num { width: 28px; height: 28px; font-size: 16px; }
+  .stage-pin .st { font-size: 16px; }
+  .screen.side .card { max-width: 380px; }
+  #coach { font-size: 15px; padding: 6px 10px; }
+  #hand { font-size: 34px; }
+}
+
+/* Map card: list scrolls inside the card so the buttons always stay on screen */
+.map-card { display: flex; flex-direction: column; max-height: 100%; }
+.map-card .map-list { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 2px 2px 6px; }
+.map-card .btn-row { flex: none; }
+@media (max-width: 400px) {
+  .map-list { grid-template-columns: minmax(0, 1fr); }
 }

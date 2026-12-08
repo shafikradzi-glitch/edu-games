@@ -168,14 +168,16 @@ var KMA_WORLD = (function () {
 
   // Where to look and how far back to stand so both fighters fit, whichever way the camera faces:
   // fit a sphere around both of them inside the narrower of the two view angles.
+  // A foe can be taller than the Knight (bosses): give it an "h" (height in metres, normal is 2.1).
   CameraRig.frame = function (knight, skeleton, aspect, fovDeg) {
     var a = knight, b = skeleton || { x: knight.x, z: knight.z - 4 };
+    var h = Math.max(2.1, (skeleton && skeleton.h) || 2.1);
     var half = Math.hypot(a.x - b.x, a.z - b.z) / 2;
-    var radius = Math.sqrt(half * half + 1.3 * 1.3) + 0.9;
+    var radius = Math.sqrt(half * half + Math.pow(h / 2 + 0.25, 2)) + 0.9;
     var vf = fovDeg * Math.PI / 180;
     var hf = 2 * Math.atan(Math.tan(vf / 2) * aspect);
     var dist = radius / Math.sin(Math.min(vf, hf) / 2);
-    return { target: { x: (a.x + b.x) / 2, y: 1.0, z: (a.z + b.z) / 2 }, dist: dist, radius: radius };
+    return { target: { x: (a.x + b.x) / 2, y: h / 2 - 0.05, z: (a.z + b.z) / 2 }, dist: dist, radius: radius };
   };
   CameraRig.prototype.position = function (target, dist) {
     var d = Math.max(CAM.minDist, Math.min(CAM.maxDist, dist * this.zoom));

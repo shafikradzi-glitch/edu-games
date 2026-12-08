@@ -7,11 +7,21 @@
   var W = KMA_WORLD;
 
   // ---------------------------------------------------------------- storage
+  // The self-tests use a memory store so they never touch a child's saved progress.
+  var mem = {};
   var store = {
-    get: function (k, d) { try { var v = localStorage.getItem('kma_' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
-    set: function (k, v) { try { localStorage.setItem('kma_' + k, JSON.stringify(v)); } catch (e) { /* private mode */ } }
+    get: function (k, d) {
+      if (TEST) return k in mem ? JSON.parse(mem[k]) : d;
+      try { var v = localStorage.getItem('kma_' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; }
+    },
+    set: function (k, v) {
+      if (TEST) { mem[k] = JSON.stringify(v); return; }
+      try { localStorage.setItem('kma_' + k, JSON.stringify(v)); } catch (e) { /* private mode */ }
+    }
   };
   var settings = { relaxed: !!store.get('relaxed', false), muted: !!store.get('muted', false) };
+  var progress = KMA.loadProgress(store.get('progress', null));
+  function saveProgress() { store.set('progress', progress); }
 
   // ---------------------------------------------------------------- sound (made in code, no files)
   var Sound = {
@@ -37,6 +47,7 @@
     correct: function () { var s = this; [523, 659, 784, 1047].forEach(function (f, i) { s.tone(f, 0.2, 'triangle', 0.13, i * 0.06); }); },
     wrong: function () { this.tone(220, 0.25, 'sawtooth', 0.06); this.tone(165, 0.35, 'sawtooth', 0.06, 0.13); },
     hit: function () { this.tone(110, 0.18, 'square', 0.1); this.tone(70, 0.25, 'sine', 0.2, 0.02); },
+    boss: function () { var s = this; [147, 139, 131, 98].forEach(function (f, i) { s.tone(f, 0.4, 'sawtooth', 0.07, i * 0.2); }); },
     level: function () { var s = this; [392, 523, 659, 784, 1047].forEach(function (f, i) { s.tone(f, 0.25, 'triangle', 0.12, i * 0.09); }); },
     lose: function () { var s = this; [392, 330, 262, 196].forEach(function (f, i) { s.tone(f, 0.35, 'triangle', 0.1, i * 0.18); }); }
   };
@@ -62,6 +73,7 @@
   }
   var ease = function (k) { return k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; };
   var lerp = function (a, b, k) { return a + (b - a) * k; };
+  function angleDiff(a, b) { var d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; }
 
   // ---------------------------------------------------------------- camera you can turn
   // The rig only holds the angles the player chose; the 3D world follows them smoothly.
@@ -71,14 +83,15 @@
 
   // ---------------------------------------------------------------- 3D world
   var KNIGHT_Z = W.KNIGHT_Z, SPAWN_Z = W.SPAWN_Z, MEET = 1.25;
+  var game; // set below
   var World = {
-    ok: false, stage: 0,
-    spawn: function () { return 0.6; },
-    walk: function () {}, setApproach: function () {},
+    ok: false, stage: 0, lastStrike: null,
+    spawn: function () { return 0.6; }, spawnBoss: function () { return 1.2; }, bossReady: function () { return 0.3; },
+    showDummy: function () {}, walk: function () {}, setApproach: function () {},
     knightStrike: function () { return wait(1.2); },
     skeletonStrike: function () { return wait(1.0); },
     skeletonLeave: function () { return wait(0.4); },
-    reset: function () {}, victory: function () {}, defeat: function () {},
+    reset: function () {}, victory: function () {}, defeat: function () {}, equip: function () {},
     setStage: function (i) { World.stage = i; }, snapCamera: function () {},
     update: function () {}, render: function () {}, resize: function () {}
   };
@@ -243,17 +256,95 @@
       this.current = a;
       return clip.duration / a.timeScale;
     };
+    var NoActor = { play: function () { return 0.6; }, mixer: { update: function () {} } };
 
     var knightRoot = shadows(got.knight.scene);
     scene.add(knightRoot);
-    var rh = findNode(knightRoot, 'handslot.r'); if (rh) rh.add(shadows(got.sword.scene));
-    var lh = findNode(knightRoot, 'handslot.l'); if (lh) lh.add(shadows(got.shield.scene));
+    var knightRH = findNode(knightRoot, 'handslot.r'), knightLH = findNode(knightRoot, 'handslot.l');
     var knight = new Actor(knightRoot);
+    var capeMesh = null;
+    knightRoot.traverse(function (o) { if (o.isMesh && /Cape/i.test(o.name)) capeMesh = o; });
+    var capeOriginal = capeMesh ? capeMesh.material : null;
+    var heldModels = {};
+    function held(key) {
+      if (!heldModels[key] && got[key]) heldModels[key] = shadows(got[key].scene);
+      return heldModels[key];
+    }
 
-    var skelRoot = shadows(got.skeleton.scene);
-    scene.add(skelRoot);
-    var srh = findNode(skelRoot, 'handslot.r'); if (srh) srh.add(shadows(got.blade.scene));
-    var skel = new Actor(skelRoot);
+    // Armoury: swap what the Knight carries and the colour of the cape.
+    World.equip = function (gear) {
+      var sword = KMA.gearById(gear.sword), shield = KMA.gearById(gear.shield), cape = KMA.gearById(gear.cape);
+      [[knightRH, sword], [knightLH, shield]].forEach(function (pair) {
+        var slot = pair[0]; if (!slot || !pair[1]) return;
+        slot.children.slice().forEach(function (c) { slot.remove(c); });
+        var m = held(pair[1].model); if (m) slot.add(m);
+      });
+      if (capeMesh && cape) {
+        if (cape.id === 'cape_red') capeMesh.material = capeOriginal;
+        else {
+          var mat = capeOriginal.clone(); mat.map = null; mat.color = new THREE.Color(cape.color); mat.needsUpdate = true;
+          capeMesh.material = mat;
+        }
+      }
+    };
+
+    // ---------- the foes: skeleton minion, a Captain for each stage, the Skeleton King and a training target
+    function makeFoe(root, scale, height) {
+      shadows(root); root.visible = false; scene.add(root);
+      return { root: root, actor: new Actor(root), scale: scale, h: height };
+    }
+    var minionRoot = got.skeleton.scene;
+    var mrh = findNode(minionRoot, 'handslot.r'); if (mrh) mrh.add(got.blade.scene);
+    var foes = { minion: makeFoe(minionRoot, 1, 2.1) };
+
+    var clone = THREE.SkeletonUtils ? THREE.SkeletonUtils.clone : function (o) { return o.clone(true); };
+    var kingRoot = clone(got.warrior.scene); // copy the Captain model before he gets his axe and shield
+    var capRoot = got.warrior.scene;
+    var crh = findNode(capRoot, 'handslot.r'); if (crh) crh.add(got.sk_axe.scene.clone(true));
+    var clh = findNode(capRoot, 'handslot.l'); if (clh) clh.add(got.sk_shield.scene.clone(true));
+    foes.captain = makeFoe(capRoot, 1.3, 2.7);
+
+    kingRoot.traverse(function (o) {
+      if (!o.isMesh) return;
+      if (/Helmet/i.test(o.name)) o.visible = false;
+      if (/Cloak/i.test(o.name)) { o.material = o.material.clone(); o.material.color = new THREE.Color(0x8a4fd6); }
+    });
+    var khr = findNode(kingRoot, 'handslot.r'); if (khr) khr.add(got.blade.scene.clone(true));
+    // a golden crown on the King's head
+    var crown = new THREE.Group(), gold = new THREE.MeshStandardMaterial({ color: 0xf2c14e, metalness: 0.6, roughness: 0.3, emissive: 0x3a2a00 });
+    var band = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.27, 0.16, 16, 1, true), gold);
+    band.material.side = THREE.DoubleSide; crown.add(band);
+    for (var cp = 0; cp < 5; cp++) {
+      var spike = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.2, 6), gold), ang = cp / 5 * Math.PI * 2;
+      spike.position.set(Math.sin(ang) * 0.28, 0.16, Math.cos(ang) * 0.28); crown.add(spike);
+    }
+    var gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.06), new THREE.MeshStandardMaterial({ color: 0xd83a5a, emissive: 0x5a0010 }));
+    gem.position.set(0, 0.02, 0.29); crown.add(gem);
+    var kingHead = findNode(kingRoot, 'head');
+    if (kingHead) {
+      kingRoot.updateMatrixWorld(true);
+      var headBox = new THREE.Box3();
+      kingRoot.traverse(function (o) { if (o.isMesh && /_Head$/i.test(o.name)) headBox.expandByObject(o); });
+      var top = headBox.isEmpty() ? new THREE.Vector3(0, 1.75, 0) : new THREE.Vector3((headBox.min.x + headBox.max.x) / 2, headBox.max.y - 0.05, (headBox.min.z + headBox.max.z) / 2);
+      var ws = new THREE.Vector3(); kingHead.getWorldScale(ws);
+      kingHead.worldToLocal(top);
+      crown.position.copy(top); crown.scale.setScalar(1 / (ws.y || 1));
+      kingHead.add(crown);
+    } else { crown.position.set(0, 2.0, 0); kingRoot.add(crown); }
+    foes.king = makeFoe(kingRoot, 1.6, 3.4);
+
+    var dummy = got.target.scene.clone(true), tSize = baseSize('target');
+    dummy.scale.setScalar(1.7 / tSize.h);
+    shadows(dummy); dummy.visible = false; scene.add(dummy);
+    foes.dummy = { root: dummy, actor: NoActor, scale: 1, h: 2.1, dummy: true };
+
+    var foe = foes.minion, skelRoot = foe.root, skel = foe.actor;
+    function setFoe(kind) {
+      Object.keys(foes).forEach(function (k) { foes[k].root.visible = false; });
+      foe = foes[kind]; skelRoot = foe.root; skel = foe.actor;
+      skelRoot.scale.setScalar(foe.dummy ? skelRoot.scale.x : foe.scale);
+    }
+    function meet() { return MEET * (foe.scale || 1); }
 
     // little sparks when someone is hit
     var sparks = [], sparkGeo = new THREE.BoxGeometry(0.09, 0.09, 0.09);
@@ -276,27 +367,17 @@
     World.resize = function () {
       var w = window.innerWidth, h = window.innerHeight;
       renderer.setSize(w, h, false);
-      // Aim the camera at the part of the screen that the top bar and question panel leave free
-      var top = 0, vw = w, vh = h, panel = $('panel'), hud = $('hud');
-      if (!hud.classList.contains('hidden')) top = Math.max(0, Math.min(h * 0.3, hud.getBoundingClientRect().bottom - 12));
-      vh = h - top;
-      if (!panel.classList.contains('hidden')) {
-        var r = panel.getBoundingClientRect();
-        if (r.left > 40 && r.height > h * 0.6) { vw = Math.max(200, r.left); }
-        else vh = Math.max(160, r.top - top + 8);
-      }
-      camera.aspect = vw / vh;
-      camera.setViewOffset(vw, vh, 0, -top, w, h);
+      region = freeRegion();
+      camera.aspect = region.vw / region.vh;
+      camera.setViewOffset(region.vw, region.vh, 0, -region.top, w, h);
       camera.updateProjectionMatrix();
-      region = { vw: vw, vh: vh, top: top, w: w, h: h };
     };
 
     function framing() {
       var kp = { x: knightRoot.position.x, z: knightRoot.position.z };
-      var sp = skelRoot.visible ? { x: skelRoot.position.x, z: skelRoot.position.z } : null;
+      var sp = skelRoot.visible ? { x: skelRoot.position.x, z: skelRoot.position.z, h: foe.h } : null;
       return W.CameraRig.frame(kp, sp, camera.aspect, camera.fov);
     }
-    function angleDiff(a, b) { var d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; }
     function placeCamera() {
       var save = { yaw: cam.yaw, pitch: cam.pitch, zoom: cam.zoom };
       cam.yaw = view.yaw; cam.pitch = view.pitch; cam.zoom = view.zoom;
@@ -331,7 +412,7 @@
       eye.copy(camera.position);
       var n = 0;
       AIM_HEIGHTS.forEach(function (h) { aims[n++].set(knightRoot.position.x, h, knightRoot.position.z); });
-      if (skelRoot.visible) AIM_HEIGHTS.forEach(function (h) { aims[n++].set(skelRoot.position.x, h, skelRoot.position.z); });
+      if (skelRoot.visible) AIM_HEIGHTS.forEach(function (h) { aims[n++].set(skelRoot.position.x, h * foe.h / 2.1, skelRoot.position.z); });
       props.forEach(function (p) { p.target = p.box.containsPoint(eye) ? 0.2 : 1; });
       for (var a = 0; a < n; a++) {
         dir.copy(aims[a]).sub(eye);
@@ -353,30 +434,76 @@
     World.reset = function () {
       knightRoot.position.set(0, 0, KNIGHT_Z); knightRoot.rotation.set(0, Math.PI, 0);
       knight.play('Idle_A', { fade: 0 });
-      skelRoot.visible = false; skelRoot.position.set(0, 0, SPAWN_Z); skelRoot.rotation.set(0, 0, 0); skelRoot.scale.setScalar(1);
-      skel.play('Idle_A', { fade: 0 });
+      setFoe('minion');
+      Object.keys(foes).forEach(function (k) {
+        var r = foes[k].root; r.visible = false; r.position.set(0, 0, SPAWN_Z); r.rotation.set(0, 0, 0);
+        foes[k].actor.play('Idle_A', { fade: 0 });
+      });
       approach = 0;
     };
     World.spawn = function () {
+      setFoe('minion');
       skelRoot.visible = true; skelRoot.position.set((Math.random() - 0.5) * 0.6, 0, SPAWN_Z); skelRoot.rotation.set(0, 0, 0);
-      skelRoot.scale.setScalar(World.stage === W.STAGES.length - 1 ? 1.15 : 1);
       approach = 0;
       knight.play('Melee_Blocking');
       return skel.play('Spawn_Ground', { loop: false, fade: 0 });
     };
+    World.spawnBoss = function (king) {
+      setFoe(king ? 'king' : 'captain');
+      skelRoot.visible = true; skelRoot.position.set(0, 0, SPAWN_Z); skelRoot.rotation.set(0, 0, 0);
+      approach = 0; shake = 0.4;
+      burst(0, 1.5, SPAWN_Z, king ? 0xb37bff : 0xff9a3c);
+      knight.play('Melee_Blocking');
+      return Math.max(1.2, skel.play('Spawn_Ground', { loop: false, fade: 0, speed: 0.8 }));
+    };
+    World.bossReady = function () {
+      skelRoot.visible = true; skelRoot.rotation.set(0, 0, 0); approach = 0; skelRoot.position.z = SPAWN_Z;
+      knight.play('Melee_Blocking');
+      skel.play('Idle_A');
+      return 0.4;
+    };
+    World.showDummy = function () {
+      setFoe('dummy');
+      skelRoot.visible = true; skelRoot.position.set(0, 0, KNIGHT_Z - 3.4); skelRoot.rotation.set(0, 0, 0);
+      approach = 0;
+      knight.play('Idle_A');
+    };
     World.walk = function (timeLimit) {
-      var speed = Math.abs(SPAWN_Z - (KNIGHT_Z - MEET)) / timeLimit; // metres per second
+      if (foe.dummy) return;
+      var speed = Math.abs(SPAWN_Z - (KNIGHT_Z - meet())) / timeLimit; // metres per second
       skel.play('Walking_A', { speed: Math.max(0.35, Math.min(1, speed / 1.1)) });
     };
     World.setApproach = function (k) { approach = Math.max(0, Math.min(1, k)); };
-    function skelZ() { return lerp(SPAWN_Z, KNIGHT_Z - MEET, approach); }
+    function skelZ() { return lerp(SPAWN_Z, KNIGHT_Z - meet(), approach); }
 
-    World.knightStrike = async function (streak) {
+    function turnTo(obj, yaw, dur) {
+      var from = obj.rotation.y, d = angleDiff(from, yaw);
+      return tween(dur, function (k) { obj.rotation.y = from + d * k; });
+    }
+    function faceYaw(fromX, fromZ, toX, toZ) { return Math.atan2(toX - fromX, toZ - fromZ); }
+
+    // The Knight steps to the side of the foe as seen from the camera, so the hit is never hidden behind him.
+    // outcome: 'die' (sinks away), 'stagger' (a boss takes the hit and backs off) or 'wobble' (training target).
+    World.knightStrike = async function (streak, outcome) {
       var id = runId;
-      var from = knightRoot.position.z, to = skelRoot.position.z + MEET;
-      skel.play('Idle_A');
+      outcome = outcome || 'die';
+      var sx = skelRoot.position.x, sz = skelRoot.position.z;
+      var cx = camera.position.x - sx, cz = camera.position.z - sz, cl = Math.hypot(cx, cz) || 1;
+      cx /= cl; cz /= cl;
+      var px = -cz, pz = cx, kx0 = knightRoot.position.x - sx, kz0 = knightRoot.position.z - sz;
+      if (px * kx0 + pz * kz0 < 0) { px = -px; pz = -pz; }
+      var reach = foe.dummy ? 1.15 : meet() * 0.95;
+      var tx = sx + px * reach, tz = sz + pz * reach;
+      World.lastStrike = { knight: { x: tx, z: tz }, foe: { x: sx, z: sz, h: foe.h }, cam: { x: camera.position.x, z: camera.position.z } };
+      var fromX = knightRoot.position.x, fromZ = knightRoot.position.z, r0 = knightRoot.rotation.y, r1 = faceYaw(tx, tz, sx, sz);
+      var rd = angleDiff(r0, r1);
+      if (!foe.dummy) { skel.play('Idle_A'); turnTo(skelRoot, faceYaw(sx, sz, tx, tz), 0.3); }
       knight.play('Running_A', { speed: 1.3 });
-      await tween(Math.min(0.55, Math.abs(from - to) * 0.06 + 0.15), function (k) { knightRoot.position.z = lerp(from, to, ease(k)); knightRoot.position.x = lerp(0, skelRoot.position.x, ease(k)); });
+      await tween(Math.min(0.6, Math.hypot(fromX - tx, fromZ - tz) * 0.06 + 0.2), function (k) {
+        var e = ease(k);
+        knightRoot.position.x = lerp(fromX, tx, e); knightRoot.position.z = lerp(fromZ, tz, e);
+        knightRoot.rotation.y = r0 + rd * Math.min(1, k * 2);
+      });
       if (id !== runId) return;
       var moves = ['Melee_1H_Attack_Chop', 'Melee_1H_Attack_Slice_Diagonal', 'Melee_1H_Attack_Slice_Horizontal', 'Melee_1H_Attack_Stab'];
       var move = streak >= 3 ? 'Melee_1H_Attack_Jump_Chop' : moves[Math.floor(Math.random() * moves.length)];
@@ -384,29 +511,45 @@
       await wait(Math.min(0.42, dur * 0.45));
       if (id !== runId) return;
       Sound.hit();
-      burst(skelRoot.position.x, 1.2, skelRoot.position.z, 0xffd34d);
-      skel.play('Death_A', { loop: false, fade: 0.08 });
+      burst(sx, 1.2 * foe.h / 2.1, sz, outcome === 'stagger' ? 0xff9a3c : 0xffd34d);
+      if (outcome === 'die') { skel.play('Death_A', { loop: false, fade: 0.08 }); if (foe !== foes.minion) shake = 0.5; }
+      else if (outcome === 'stagger') { skel.play('Hit_A', { loop: false, fade: 0.06 }); shake = 0.25; }
+      else tween(0.5, function (k) { skelRoot.rotation.x = Math.sin(k * Math.PI * 3) * 0.25 * (1 - k); });
       await wait(Math.max(0.35, dur - 0.42));
       if (id !== runId) return;
-      // back to the guard spot while the skeleton sinks into the ground
+      // back to the guard spot
       knight.play('Running_A', { speed: 1.2 });
       var bz = knightRoot.position.z, bx = knightRoot.position.x;
-      await Promise.all([
-        tween(0.18, function (k) { knightRoot.rotation.y = lerp(Math.PI, 0, k); }).then(function () {
+      var jobs = [
+        turnTo(knightRoot, faceYaw(bx, bz, 0, KNIGHT_Z), 0.16).then(function () {
           return tween(0.38, function (k) { knightRoot.position.z = lerp(bz, KNIGHT_Z, ease(k)); knightRoot.position.x = lerp(bx, 0, ease(k)); });
-        }).then(function () {
-          return tween(0.18, function (k) { knightRoot.rotation.y = lerp(0, Math.PI, k); });
-        }),
-        tween(0.75, function (k) { skelRoot.position.y = -1.9 * k * k; })
-      ]);
+        }).then(function () { return turnTo(knightRoot, Math.PI, 0.18); })
+      ];
+      if (outcome === 'die') jobs.push(tween(0.75, function (k) { skelRoot.position.y = -1.9 * foe.scale * k * k; }));
+      if (outcome === 'stagger') {
+        jobs.push(wait(0.3).then(function () {
+          skel.play('Walking_Backwards' in CLIPS ? 'Walking_Backwards' : 'Walking_A', { speed: 1.4 });
+          var z0 = skelRoot.position.z, x0 = skelRoot.position.x, ry = skelRoot.rotation.y, rdd = angleDiff(ry, 0);
+          return tween(0.6, function (k) {
+            skelRoot.position.z = lerp(z0, SPAWN_Z, ease(k)); skelRoot.position.x = lerp(x0, 0, ease(k));
+            skelRoot.rotation.y = ry + rdd * Math.min(1, k * 2);
+          });
+        }).then(function () { skel.play('Idle_A'); }));
+      }
+      await Promise.all(jobs);
       if (id !== runId) return;
-      skelRoot.visible = false; skelRoot.position.y = 0;
+      if (outcome === 'die') { skelRoot.visible = false; skelRoot.position.y = 0; }
+      if (outcome === 'stagger') approach = 0;
       knight.play('Idle_A');
     };
 
     World.skeletonStrike = async function (fatal) {
       var id = runId;
-      var from = skelRoot.position.z, to = KNIGHT_Z - MEET;
+      if (foe.dummy) { // the training target cannot hurt anyone
+        tween(0.4, function (k) { skelRoot.rotation.x = Math.sin(k * Math.PI * 2) * 0.12 * (1 - k); });
+        return wait(0.5);
+      }
+      var from = skelRoot.position.z, to = KNIGHT_Z - meet();
       if (to - from > 0.3) {
         skel.play('Running_A', { speed: 1.3 });
         await tween(Math.min(0.5, (to - from) * 0.06 + 0.12), function (k) { skelRoot.position.z = lerp(from, to, ease(k)); });
@@ -426,15 +569,25 @@
       if (!fatal) knight.play('Melee_Blocking');
     };
 
+    // After a wrong answer: a minion runs off and sinks away; a boss backs off to try again.
     World.skeletonLeave = async function () {
       var id = runId;
+      if (foe.dummy) return;
+      var boss = foe !== foes.minion;
       skel.play('Running_A');
       var z0 = skelRoot.position.z;
       await tween(0.2, function (k) { skelRoot.rotation.y = lerp(0, Math.PI, k); });
       if (id !== runId) return;
-      await tween(0.6, function (k) { skelRoot.position.z = lerp(z0, z0 - 4, k); skelRoot.position.y = -1.9 * k * k; });
-      if (id !== runId) return;
-      skelRoot.visible = false; skelRoot.position.y = 0; skelRoot.rotation.y = 0;
+      if (boss) {
+        await tween(0.6, function (k) { skelRoot.position.z = lerp(z0, SPAWN_Z, ease(k)); });
+        if (id !== runId) return;
+        await tween(0.2, function (k) { skelRoot.rotation.y = lerp(Math.PI, 0, k); });
+        skel.play('Idle_A'); approach = 0;
+      } else {
+        await tween(0.6, function (k) { skelRoot.position.z = lerp(z0, z0 - 4, k); skelRoot.position.y = -1.9 * k * k; });
+        if (id !== runId) return;
+        skelRoot.visible = false; skelRoot.position.y = 0; skelRoot.rotation.y = 0;
+      }
       knight.play('Idle_A');
     };
 
@@ -449,8 +602,9 @@
     var clock = 0;
     World.update = function (dt) {
       clock += dt;
-      if (game.phase === 'question') skelRoot.position.z = skelZ();
-      knight.mixer.update(dt); skel.mixer.update(dt);
+      if (game.phase === 'question' && !foe.dummy) skelRoot.position.z = skelZ();
+      knight.mixer.update(dt);
+      Object.keys(foes).forEach(function (k) { if (foes[k].root.visible) foes[k].actor.mixer.update(dt); });
       sparks.forEach(function (p) {
         if (p.life <= 0) return;
         p.life -= dt; p.v.y -= 9 * dt;
@@ -461,9 +615,9 @@
       (stageLights[World.stage] || []).forEach(function (l) {
         if (l.userData.flicker) l.intensity = l.userData.base * (0.85 + 0.15 * Math.sin(clock * 11 + l.userData.seed) * Math.sin(clock * 7.3 + l.userData.seed * 2));
       });
-      // slow tour of the arena on the title screen, until the player touches the camera
-      var onMenu = !$('intro').classList.contains('hidden') || !$('help').classList.contains('hidden');
-      if (onMenu && performance.now() - lastCamInput > 4000) cam.rotate(dt * 0.15, 0);
+      if (crown.parent) gem.rotation.y += dt * 2;
+      // slow tour of the arena on the menus, until the player touches the camera
+      if (onMenu() && performance.now() - lastCamInput > 4000) cam.rotate(dt * 0.15, 0);
       var f = framing(), k = 1 - Math.exp(-dt * 3.5), kv = 1 - Math.exp(-dt * 12);
       camTarget.x += (f.target.x - camTarget.x) * k; camTarget.y += (f.target.y - camTarget.y) * k; camTarget.z += (f.target.z - camTarget.z) * k;
       camDist += (f.dist - camDist) * k;
@@ -476,30 +630,52 @@
 
     // for the self-tests
     World.debug = {
-      THREE: THREE, camera: camera, knight: knightRoot, skeleton: skelRoot, stageGroups: stageGroups,
+      THREE: THREE, camera: camera, knight: knightRoot, get skeleton() { return skelRoot; }, foes: foes, stageGroups: stageGroups,
       props: function (i) { return stageProps[i === undefined ? World.stage : i]; },
       region: function () { return region; }, scene: scene, groundColor: function () { return groundMat.color.getHex(); },
-      setApproach: function (k) { approach = k; skelRoot.position.z = skelZ(); }
+      setApproach: function (k) { approach = k; skelRoot.position.z = skelZ(); },
+      setFoe: setFoe, foeHeight: function () { return foe.h; }, crown: crown,
+      held: function () { return { sword: knightRH && knightRH.children[0], shield: knightLH && knightLH.children[0], cape: capeMesh }; },
+      heldModel: function (key) { return heldModels[key]; }
     };
 
     World.ok = true;
     World.resize();
     World.reset();
+    World.equip(progress.gear);
     World.setStage(0);
     World.snapCamera();
   };
 
   // ---------------------------------------------------------------- game + UI
-  var game = new KMA.Game({ relaxed: settings.relaxed });
+  game = new KMA.Game({ relaxed: settings.relaxed });
   var answerBtns = Array.prototype.slice.call(document.querySelectorAll('.answer'));
-  var continueResolver = null, chosenIndex = -1;
+  var continueResolver = null, chosenIndex = -1, pendingAsk = null;
+  var mode = 'menu'; // menu, map, armoury, stage, tutorial
 
   var HEART_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#ff4d5e" stroke="#7a1020" stroke-width="1.5" d="M12 21s-7.5-4.6-9.6-9.3C.9 8.3 3 4.5 6.6 4.5c2.1 0 3.8 1.2 5.4 3.1 1.6-1.9 3.3-3.1 5.4-3.1 3.6 0 5.7 3.8 4.2 7.2C19.5 16.4 12 21 12 21z"/></svg>';
+  var SCREENS = ['intro', 'mapScreen', 'armouryScreen', 'levelScreen', 'pauseScreen', 'endScreen', 'loading'];
 
   function show(id) { $(id).classList.remove('hidden'); }
   function hide(id) { $(id).classList.add('hidden'); }
   function visible(id) { return !$(id).classList.contains('hidden'); }
-  function hideScreens() { ['intro', 'help', 'levelScreen', 'pauseScreen', 'endScreen', 'loading'].forEach(hide); }
+  function hideScreens() { SCREENS.forEach(hide); }
+  function onMenu() { return visible('intro') || visible('mapScreen') || visible('armouryScreen'); }
+  function starText(n) { var s = ''; for (var i = 0; i < 3; i++) s += i < n ? '★' : '☆'; return s; }
+
+  // The part of the screen the top bar and question panel leave free for the 3D view.
+  function freeRegion() {
+    var w = window.innerWidth, h = window.innerHeight;
+    var top = 0, vw = w, vh = h, panel = $('panel'), hud = $('hud');
+    if (!hud.classList.contains('hidden')) top = Math.max(0, Math.min(h * 0.3, hud.getBoundingClientRect().bottom - 12));
+    vh = h - top;
+    if (!panel.classList.contains('hidden')) {
+      var r = panel.getBoundingClientRect();
+      if (r.left > 40 && r.height > h * 0.6) { vw = Math.max(200, r.left); }
+      else vh = Math.max(160, r.top - top + 8);
+    }
+    return { vw: vw, vh: vh, top: top, w: w, h: h };
+  }
 
   function updateHUD() {
     var h = '';
@@ -508,12 +684,27 @@
     $('hearts').setAttribute('aria-label', game.hearts + ' hearts left');
     $('score').textContent = game.score;
     var lv = game.level;
-    $('levelLabel').textContent = 'Level ' + lv.id + ' · ' + lv.name;
-    $('progressFill').style.width = Math.min(100, 100 * game.correctInLevel / lv.goal) + '%';
-    $('progressText').textContent = game.correctInLevel + ' / ' + lv.goal + ' skeletons' + (game.streak >= 2 ? '  🔥 ' + game.streak + ' in a row' : '');
+    if (mode === 'tutorial') {
+      $('levelLabel').textContent = 'Training yard';
+      $('progressFill').style.width = '0%';
+      $('progressText').textContent = 'Practice: no hearts lost';
+      $('hud').classList.remove('boss');
+      return;
+    }
+    $('levelLabel').textContent = 'Stage ' + lv.id + ' · ' + lv.name;
+    var b = game.boss;
+    $('hud').classList.toggle('boss', !!b);
+    if (b) {
+      $('progressFill').style.width = Math.max(0, 100 * b.hp / b.max) + '%';
+      $('progressText').textContent = (b.king ? '👑 ' : '🛡 ') + b.name + ' · ' + b.hp + ' hit' + (b.hp === 1 ? '' : 's') + ' to go';
+    } else {
+      $('progressFill').style.width = Math.min(100, 100 * game.correctInLevel / lv.goal) + '%';
+      $('progressText').textContent = game.correctInLevel + ' / ' + lv.goal + ' skeletons' + (game.streak >= 2 ? '  🔥 ' + game.streak + ' in a row' : '');
+    }
   }
-  function updateTimerUI() {
-    var k = game.timeLimit ? game.timeLeft / game.timeLimit : 1;
+  function updateTimerUI(left, limit) {
+    if (left === undefined) { left = game.timeLeft; limit = game.timeLimit; }
+    var k = limit ? left / limit : 1;
     var f = $('timerFill');
     f.style.width = (100 * k) + '%';
     f.className = k < 0.25 ? 'danger' : k < 0.5 ? 'warn' : '';
@@ -530,17 +721,23 @@
     setAnswersEnabled(false);
   }
   function renderQuestion(q) {
+    clearAnswers();
     $('questionText').innerHTML = q.text.replace('?', '<span class="blank">?</span>');
     $('questionText').setAttribute('aria-label', q.text.replace('?', 'what number').replace(KMA.MINUS, 'minus'));
     q.choices.forEach(function (c, i) { answerBtns[i].querySelector('.val').textContent = c; answerBtns[i].setAttribute('aria-label', 'Answer ' + (i + 1) + ': ' + c); });
     fitQuestion();
-    updateTimerUI();
+    hideCamHint();
   }
-  function markAnswers(r) {
+  // Write the right answer into the "?" box so the finished sum is the last thing the child sees.
+  function fillBlank(value) {
+    var b = $('questionText').querySelector('.blank');
+    if (b) { b.textContent = value; b.classList.add('filled'); }
+  }
+  function markAnswers(q, correctValue, picked) {
     answerBtns.forEach(function (b, i) {
-      var v = r.question.choices[i];
-      if (v === r.answer) b.classList.add('right');
-      else if (i === chosenIndex && !r.correct) b.classList.add('wrong');
+      var v = q.choices[i];
+      if (v === correctValue) b.classList.add('right');
+      else if (i === picked) b.classList.add('wrong');
       else b.classList.add('dim');
     });
   }
@@ -559,48 +756,141 @@
     if (!visible('hud')) return;
     $('camCtrls').style.top = Math.round($('hud').getBoundingClientRect().bottom - 6) + 'px';
   }
-  function showPanel() { show('panel'); World.resize(); layoutCamCtrls(); }
+  function showPanel() { show('panel'); World.resize(); layoutCamCtrls(); placeOverlays(); }
   function hidePanel() { hide('panel'); World.resize(); }
-  function showCamHint() {
-    if (store.get('camHintSeen', false) || TEST) return;
+
+  // The camera tip and the coach's speech bubble sit at the top of the 3D view, never over the question.
+  function placeInRegion(el) {
+    var r = freeRegion();
+    el.style.top = Math.round(r.top + 10) + 'px';
+    el.style.left = Math.round(r.vw / 2) + 'px';
+    el.style.maxWidth = Math.round(Math.min(r.vw - 24, 520)) + 'px';
+  }
+  function placeOverlays() {
+    if (visible('camHint')) placeInRegion($('camHint'));
+    if (visible('coach')) placeInRegion($('coach'));
+    if (visible('hand')) pointAt(handTarget);
+  }
+  var camHintTimer = null;
+  function showCamHint(force) {
+    if (!force && (store.get('camHintSeen', false) || TEST)) return;
     var hnt = $('camHint'); hnt.classList.remove('hidden');
-    setTimeout(function () { hnt.classList.add('hidden'); }, 4500);
+    placeInRegion(hnt);
+    clearTimeout(camHintTimer);
+    camHintTimer = setTimeout(hideCamHint, 4500);
+  }
+  function hideCamHint() { hide('camHint'); }
+
+  var handTarget = -1;
+  function pointAt(i) {
+    handTarget = i;
+    if (i < 0) { hide('hand'); return; }
+    var r = answerBtns[i].getBoundingClientRect(), h = $('hand');
+    h.style.left = Math.round(r.left + r.width * 0.62) + 'px';
+    h.style.top = Math.round(r.top + r.height * 0.45) + 'px';
+    show('hand');
+  }
+  function coach(text) {
+    if (!text) { hide('coach'); return; }
+    $('coach').textContent = text;
+    show('coach'); placeInRegion($('coach'));
   }
 
   function showFeedback(r) {
     $('fbTitle').textContent = r.timedOut ? 'Too slow!' : 'Not quite!';
+    $('fbChosen').textContent = (r.timedOut ? '' : 'You picked ' + r.given + '. ') + (r.reason || KMA.mistakeReason(r.question, r.given));
     $('fbAnswer').innerHTML = r.question.text.replace('?', '<b>' + r.answer + '</b>');
     $('fbExplain').textContent = r.question.explain;
     hide('answers'); show('feedback');
     World.resize();
-    $('btn-continue').textContent = r.gameOver ? 'See my score ➜' : 'Got it! Next ➜';
+    $('btn-continue').textContent = r.gameOver ? 'See my score ➜' : 'Try one like it ➜';
     if (!TEST) $('btn-continue').focus({ preventScroll: true });
   }
   function hideFeedback() { hide('feedback'); show('answers'); World.resize(); }
   function waitContinue() { return new Promise(function (res) { continueResolver = res; }); }
 
+  // Ask a question outside the scored game (training and "try one like it"). Resolves with the tapped value.
+  function ask(q, opts) {
+    opts = opts || {};
+    chosenIndex = -1;
+    renderQuestion(q);
+    $('panel').classList.toggle('notimer', !opts.timer);
+    updateTimerUI(1, 1);
+    setAnswersEnabled(true);
+    return new Promise(function (res) { pendingAsk = { q: q, res: res, limit: opts.timer || 0, left: opts.timer || 0 }; });
+  }
+
+  // One similar question straight after a mistake, with no heart at risk.
+  async function practiceRound(q) {
+    var id = runId;
+    var pq = KMA.similarQuestion(q);
+    show('practiceTag');
+    var a = await ask(pq);
+    if (id !== runId) return;
+    markAnswers(pq, pq.answer, a.index);
+    if (a.value === pq.answer) {
+      Sound.correct(); fillBlank(pq.answer);
+      $('practiceTag').textContent = '✓ Yes! You fixed it.';
+    } else {
+      Sound.wrong();
+      $('practiceTag').textContent = 'The answer is ' + pq.answer + '. You will get the next one!';
+    }
+    await wait(1.6);
+    if (id !== runId) return;
+    hide('practiceTag'); $('practiceTag').textContent = 'Try one like it: no heart at risk';
+    $('panel').classList.remove('notimer');
+  }
+
   async function spawnNext() {
     var id = runId;
     clearAnswers();
     hideFeedback();
-    $('questionText').textContent = 'A skeleton appears…';
+    $('questionText').textContent = game.boss ? game.boss.name + ' gets ready…' : 'A skeleton appears…';
     $('timerFill').style.width = '100%'; $('timerFill').className = '';
     showPanel();
-    var d = World.spawn();
-    await wait(Math.max(0.5, Math.min(d || 0.6, 1.1)));
+    var d = game.boss ? World.bossReady() : World.spawn();
+    await wait(Math.max(0.4, Math.min(d || 0.6, 1.1)));
     if (id !== runId) return;
     var q = game.nextQuestion();
     if (!q) return;
     chosenIndex = -1;
     renderQuestion(q);
+    updateTimerUI();
     World.walk(game.timeLimit);
     setAnswersEnabled(true);
-    if (game.totalAnswered === 0) showCamHint();
+  }
+
+  async function bossIntro() {
+    var id = runId, b = game.boss;
+    clearAnswers();
+    $('questionText').textContent = b.name + ' appears!';
+    showPanel();
+    updateHUD();
+    Sound.boss();
+    popup((b.king ? '👑 ' : '⚔ ') + b.name + '!', 'boss');
+    var d = World.spawnBoss(b.king);
+    showCamHint(); // the first boss is a good moment to look around
+    await wait(Math.max(1.4, Math.min(d || 1.4, 2.2)));
+    if (id !== runId) return;
+    var q = game.nextQuestion();
+    if (!q) return;
+    chosenIndex = -1;
+    renderQuestion(q);
+    updateTimerUI();
+    World.walk(game.timeLimit);
+    setAnswersEnabled(true);
   }
 
   function onAnswer(i) {
     Sound.init();
-    if (game.phase !== 'question' || game.paused || answerBtns[i].disabled) return;
+    if (answerBtns[i].disabled) return;
+    if (pendingAsk) {
+      var pa = pendingAsk; pendingAsk = null;
+      chosenIndex = i; setAnswersEnabled(false);
+      pa.res({ value: pa.q.choices[i], index: i });
+      return;
+    }
+    if (game.phase !== 'question' || game.paused) return;
     chosenIndex = i;
     var r = game.answer(game.question.choices[i]);
     if (r) handleResult(r);
@@ -609,15 +899,17 @@
   async function handleResult(r) {
     var id = runId;
     setAnswersEnabled(false);
-    markAnswers(r);
+    markAnswers(r.question, r.answer, r.correct ? -1 : chosenIndex);
     updateHUD();
     if (r.correct) {
       Sound.correct();
+      fillBlank(r.answer);
       popup('+' + r.points);
-      if (r.streak >= 3) popup('🔥 ' + r.streak + ' in a row!', 'sub');
-      else if (r.bonus.speed >= 8) popup('Lightning fast!', 'sub');
+      if (r.bossDefeated) popup(game.boss.king ? '👑 The King falls!' : '🛡 Captain beaten!', 'sub');
+      else if (r.bossHit) popup('Hit! ' + game.boss.hp + ' to go', 'sub');
+      else if (r.streak >= 3) popup('🔥 ' + r.streak + ' in a row!', 'sub');
       else popup(['Great!', 'Nice one!', 'Correct!', 'Brilliant!'][Math.floor(Math.random() * 4)], 'sub');
-      await World.knightStrike(r.streak);
+      await World.knightStrike(r.streak, r.bossHit && !r.bossDefeated ? 'stagger' : 'die');
     } else {
       Sound.wrong();
       flashHurt();
@@ -627,28 +919,33 @@
       await waitContinue();
       if (id !== runId) return;
       hideFeedback();
-      if (!r.gameOver) await World.skeletonLeave();
+      if (!r.gameOver) {
+        await World.skeletonLeave();
+        if (id !== runId) return;
+        await practiceRound(r.question);
+      }
     }
     if (id !== runId) return;
     var next = game.advance();
     updateHUD();
     if (next === 'question') spawnNext();
-    else if (next === 'levelIntro') { Sound.level(); showLevelIntro(); }
+    else if (next === 'boss') bossIntro();
     else showEnd();
   }
 
   function showLevelIntro() {
-    var lv = game.level, st = W.STAGES[game.levelIndex];
+    var lv = game.level, st = W.STAGES[game.levelIndex], b = KMA.BOSSES[game.levelIndex];
     hidePanel();
     World.setStage(game.levelIndex);
     World.snapCamera();
-    $('lvKicker').textContent = 'Level ' + lv.id + ' of ' + KMA.LEVELS.length;
+    $('lvKicker').textContent = 'Stage ' + lv.id + ' of ' + KMA.LEVELS.length;
     $('lvName').textContent = lv.name;
     $('lvScene').textContent = st.scene;
     $('lvSkill').textContent = lv.skill;
     $('lvTip').textContent = lv.tip;
-    $('lvGoal').innerHTML = 'Defeat <b>' + lv.goal + ' skeletons</b> to clear this level. You have <b>' + Math.round(lv.time * game.timeScale) + ' seconds</b> for each one.';
-    $('lvHeart').classList.toggle('hidden', !game.heartRefilled);
+    $('lvGoal').innerHTML = 'Defeat <b>' + lv.goal + ' skeletons</b>, then beat <b>' + b.name + '</b> (' + b.hp + ' hits). You have <b>' +
+      Math.round(lv.time * game.timeScale) + ' seconds</b> for each sum.';
+    $('lvStars').textContent = 'No mistakes = ★★★ · 1 or 2 mistakes = ★★ · Your best: ' + starText(progress.stars[game.levelIndex]);
     document.body.setAttribute('data-stage', st.theme);
     show('levelScreen');
     if (!TEST) $('btn-fight').focus({ preventScroll: true });
@@ -659,28 +956,206 @@
     spawnNext();
   }
 
-  function startGame() {
+  function resetRun() {
+    runId++; clearSchedule(); continueResolver = null; pendingAsk = null;
+    hideCamHint(); coach(null); pointAt(-1); hide('practiceTag');
+    $('panel').classList.remove('notimer');
+  }
+
+  // Start (or replay) one stage with 5 hearts. Locked stages only open from the map once earned.
+  function playStage(i, force) {
+    i = Math.max(0, Math.min(KMA.LEVELS.length - 1, i | 0));
+    if (!force && !KMA.stageOpen(progress, i)) return false;
     Sound.init();
-    runId++; clearSchedule(); continueResolver = null;
+    resetRun();
+    mode = 'stage';
     game.relaxed = settings.relaxed;
-    game.reset();
+    game.paused = false;
+    game.startStage(i);
     World.reset();
     hideScreens(); hideFeedback(); clearAnswers();
     show('hud'); show('camCtrls');
     updateHUD(); layoutCamCtrls();
     showLevelIntro();
+    return true;
   }
+
   function goToMenu() {
-    runId++; clearSchedule(); continueResolver = null;
-    game.reset(); game.phase = 'menu';
+    resetRun();
+    mode = 'menu';
+    game.startStage(0); game.phase = 'menu';
     World.reset();
     World.setStage(0);
     hideScreens(); hide('hud'); hide('camCtrls'); hidePanel();
     World.snapCamera();
     document.body.setAttribute('data-stage', W.STAGES[0].theme);
-    $('bestLine').textContent = 'Best score: ' + store.get('best', 0);
+    $('bestLine').textContent = 'Stars collected: ' + KMA.totalStars(progress) + ' / ' + KMA.LEVELS.length * 3;
     show('intro');
   }
+
+  function showMap() {
+    resetRun();
+    mode = 'map';
+    game.phase = 'menu'; game.paused = false;
+    World.reset();
+    var st = Math.min(progress.unlocked, KMA.LEVELS.length) - 1;
+    World.setStage(st);
+    hideScreens(); hide('hud'); hide('camCtrls'); hidePanel();
+    World.snapCamera();
+    document.body.setAttribute('data-stage', W.STAGES[st].theme);
+    renderMap();
+    show('mapScreen');
+  }
+  function renderMap() {
+    $('mapStars').textContent = '★ ' + KMA.totalStars(progress) + ' / ' + KMA.LEVELS.length * 3 + ' stars';
+    var list = $('mapList');
+    list.innerHTML = '';
+    KMA.LEVELS.forEach(function (lv, i) {
+      var open = KMA.stageOpen(progress, i), b = KMA.BOSSES[i];
+      var btn = document.createElement('button');
+      btn.className = 'stage-pin' + (open ? '' : ' locked') + (progress.bosses[i] ? ' cleared' : '');
+      btn.setAttribute('data-stage', i);
+      btn.setAttribute('data-theme', W.STAGES[i].theme);
+      var badge = progress.bosses[i] ? (b.king ? '👑' : '🛡') : '';
+      btn.innerHTML = '<span class="num">' + lv.id + '</span><span class="info"><span class="nm">' + lv.name + '</span>' +
+        (open ? '<span class="st" aria-label="' + progress.stars[i] + ' of 3 stars">' + starText(progress.stars[i]) + '</span>'
+              : '<span class="lock">🔒 Clear ' + KMA.LEVELS[i - 1].name + ' to open</span>') +
+        '</span><span class="badge">' + badge + '</span>';
+      btn.setAttribute('aria-label', 'Stage ' + lv.id + ', ' + lv.name + (open ? ', ' + progress.stars[i] + ' of 3 stars' : ', locked'));
+      if (!open) btn.setAttribute('aria-disabled', 'true');
+      btn.addEventListener('click', function () {
+        Sound.init(); Sound.click();
+        if (!open) { btn.classList.remove('shake'); void btn.offsetWidth; btn.classList.add('shake'); return; }
+        playStage(i);
+      });
+      list.appendChild(btn);
+    });
+  }
+
+  function showArmoury() {
+    resetRun();
+    mode = 'armoury';
+    hideScreens();
+    World.reset();
+    World.snapCamera();
+    renderArmoury();
+    show('armouryScreen');
+  }
+  function renderArmoury() {
+    var list = $('armouryList'), names = { cape: 'Capes', shield: 'Shields', sword: 'Weapons' };
+    list.innerHTML = '';
+    KMA.SLOTS.forEach(function (slot) {
+      var h = document.createElement('h3'); h.textContent = names[slot]; list.appendChild(h);
+      var row = document.createElement('div'); row.className = 'gear-row'; list.appendChild(row);
+      KMA.GEAR.filter(function (g) { return g.slot === slot; }).forEach(function (g) {
+        var earned = KMA.gearEarned(progress, g), on = progress.gear[slot] === g.id;
+        var btn = document.createElement('button');
+        btn.className = 'gear' + (earned ? '' : ' locked') + (on ? ' on' : '');
+        btn.setAttribute('data-gear', g.id);
+        btn.innerHTML = (g.color ? '<span class="swatch" style="background:#' + ('00000' + g.color.toString(16)).slice(-6) + '"></span>' : '') +
+          '<span class="gname">' + (earned ? '' : '🔒 ') + g.name + (on ? ' ✓' : '') + '</span><span class="how">' + g.how + '</span>';
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        if (!earned) btn.setAttribute('aria-disabled', 'true');
+        btn.addEventListener('click', function () {
+          Sound.init(); Sound.click();
+          if (!KMA.equip(progress, g.id)) return;
+          saveProgress(); World.equip(progress.gear); renderArmoury();
+        });
+        row.appendChild(btn);
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------- guided first fight
+  function tq(a, b, op, choices) {
+    var answer = op === '+' ? a + b : a - b, s = op === '+' ? '+' : KMA.MINUS;
+    return { kind: op === '+' ? 'add' : 'sub', level: 1, text: a + ' ' + s + ' ' + b + ' = ?', answer: answer, choices: choices,
+      explain: KMA.jumpExplain(a, b, op), slip: -1, alt: op === '+' ? Math.abs(a - b) : a + b,
+      altWhy: op === '+' ? 'That is taking away. This sum is adding.' : 'That is ' + a + ' + ' + b + '. This sum is taking away, not adding.' };
+  }
+  var TUTORIAL = { first: tq(6, 3, '+', [8, 9, 3, 10]), wrong: tq(8, 5, '-', [3, 13, 4, 2]), timed: tq(5, 7, '+', [11, 2, 12, 13]) };
+
+  async function startTutorial() {
+    Sound.init();
+    resetRun();
+    var id = runId;
+    mode = 'tutorial';
+    game.startStage(0); game.phase = 'tutorial'; game.paused = false;
+    World.reset(); World.setStage(0); World.showDummy(); World.snapCamera();
+    hideScreens(); show('hud'); hide('camCtrls');
+    updateHUD(); layoutCamCtrls();
+    document.body.setAttribute('data-stage', 'forest');
+    hideFeedback(); showPanel();
+
+    // 1. tap the right answer
+    var q = TUTORIAL.first;
+    coach('A skeleton brings a sum. Tap the right answer to strike!');
+    var a;
+    while (true) {
+      var p = ask(q); pointAt(q.choices.indexOf(q.answer));
+      a = await p;
+      if (id !== runId) return;
+      if (a.value === q.answer) break;
+      Sound.wrong();
+      coach('Not that one. Count on from 6: 7, 8, 9.');
+    }
+    pointAt(-1); coach(null);
+    markAnswers(q, q.answer, -1); fillBlank(q.answer);
+    Sound.correct(); popup('Great!', 'sub');
+    await World.knightStrike(1, 'wobble');
+    if (id !== runId) return;
+
+    // 2. see what a wrong answer does
+    q = TUTORIAL.wrong;
+    coach('Now see what happens with a wrong answer. Tap 13.');
+    while (true) {
+      var p2 = ask(q); pointAt(q.choices.indexOf(13));
+      a = await p2;
+      if (id !== runId) return;
+      if (a.value === 13) break;
+      coach('Tap 13 this time, so you can see what a mistake does.');
+    }
+    pointAt(-1); coach(null);
+    markAnswers(q, q.answer, a.index);
+    Sound.wrong(); flashHurt(); popup('Practice: no heart lost', 'sub');
+    await World.skeletonStrike(false);
+    if (id !== runId) return;
+    showFeedback({ question: q, given: 13, answer: q.answer, reason: KMA.mistakeReason(q, 13), timedOut: false, gameOver: false });
+    coach('A wrong answer costs a heart in a real fight. The card shows why, and how to work it out.');
+    await waitContinue();
+    if (id !== runId) return;
+    hideFeedback(); coach('Then you get one like it to try, with no heart at risk.');
+    await practiceRound(q);
+    if (id !== runId) return;
+
+    // 3. the timer
+    q = TUTORIAL.timed;
+    coach('In a real fight the bar shows the skeleton walking up. Answer before it arrives!');
+    while (true) {
+      a = await ask(q, { timer: 20 });
+      if (id !== runId) return;
+      if (a.value === q.answer) break;
+      Sound.wrong(); coach('Close! Make a ten: 5 + 5 = 10, then 2 more.');
+    }
+    coach(null);
+    markAnswers(q, q.answer, -1); fillBlank(q.answer);
+    Sound.correct(); popup('Training complete!', 'sub');
+    await World.knightStrike(3, 'wobble');
+    if (id !== runId) return;
+    progress.tutorial = true; saveProgress();
+    hidePanel();
+    $('endKicker').textContent = 'Training complete';
+    $('endTitle').textContent = 'You are ready to fight!';
+    $('endStars').classList.add('hidden');
+    $('endMsg').textContent = 'Clear each stage, beat its Captain, and collect up to 3 stars. Stars are for right answers, not speed.';
+    $('endUnlocks').innerHTML = '';
+    hide('endStats'); hide('endNewBest'); hide('btn-again');
+    $('btn-next').textContent = '🗺 To the map'; show('btn-next');
+    $('btn-end-map').classList.add('hidden');
+    show('endScreen');
+    if (!TEST) $('btn-next').focus({ preventScroll: true });
+  }
+
   function inPlay() { return visible('hud') && !visible('endScreen') && !visible('pauseScreen'); }
   function pause() {
     if (!inPlay()) return;
@@ -690,28 +1165,45 @@
   }
   function resume() { game.paused = false; hide('pauseScreen'); }
 
+  var lastUnlocks = null;
   function showEnd() {
-    var won = game.phase === 'won';
-    var best = store.get('best', 0), isBest = game.score > best;
-    if (isBest) store.set('best', game.score);
+    var won = game.phase === 'won', i = game.levelIndex, last = game.isLastStage;
+    var stars = game.stars(), prevBest = progress.best[i];
+    lastUnlocks = null;
+    if (won) {
+      lastUnlocks = KMA.recordStage(progress, i, { stars: stars, flawlessBoss: game.bossMistakes === 0, score: game.score });
+      saveProgress();
+    }
     hidePanel();
     if (won) { Sound.level(); World.victory(); } else { Sound.lose(); World.defeat(); }
-    $('endKicker').textContent = won ? 'Victory!' : 'Game over';
-    $('endTitle').textContent = won ? 'You defeated the Skeleton Army!' : 'The skeletons won this time';
-    var st = game.stars(), s = '';
-    for (var i = 0; i < 3; i++) s += '<span class="' + (i < st ? '' : 'off') + '">⭐</span>';
+    $('endKicker').textContent = won ? (last ? 'Victory!' : 'Stage clear!') : 'Game over';
+    $('endTitle').textContent = won ? (last ? 'You defeated the Skeleton King!' : 'You beat ' + KMA.BOSSES[i].name + '!') : 'The skeletons won this time';
+    var s = '';
+    for (var k = 0; k < 3; k++) s += '<span class="' + (k < stars ? '' : 'off') + '">⭐</span>';
     $('endStars').innerHTML = s;
     $('endStars').classList.toggle('hidden', !won);
     $('endMsg').textContent = won
-      ? (st === 3 ? 'A perfect maths knight!' : 'Play again and aim for 3 stars: get 9 out of 10 right.')
-      : 'You reached Level ' + game.level.id + ' (' + game.level.name + '). Each try makes your maths stronger!';
+      ? (stars === 3 ? 'Perfect: no mistakes! ' : 'Replay with no mistakes for 3 stars. ') + (last ? 'The kingdom is safe. 👑' : '')
+      : 'Your map is saved. Try ' + game.level.name + ' again: you start with 5 hearts.';
+    var un = [];
+    if (lastUnlocks) {
+      if (lastUnlocks.opened >= 0) un.push('🗺 New stage open: ' + KMA.LEVELS[lastUnlocks.opened].name);
+      lastUnlocks.gear.forEach(function (g) { un.push('🛡 New in the Armoury: ' + g.name); });
+    }
+    $('endUnlocks').innerHTML = un.map(function (t) { return '<li>' + t + '</li>'; }).join('');
     $('stScore').textContent = game.score;
-    $('stBest').textContent = Math.max(best, game.score);
+    $('stBest').textContent = Math.max(prevBest, won ? game.score : 0);
     $('stAcc').textContent = Math.round(game.accuracy() * 100) + '%';
     $('stStreak').textContent = game.bestStreak;
-    $('endNewBest').classList.toggle('hidden', !isBest || game.score === 0);
+    show('endStats');
+    $('endNewBest').classList.toggle('hidden', !(won && game.score > prevBest && prevBest > 0));
+    var canNext = won && !last;
+    $('btn-next').textContent = 'Next stage ➜';
+    $('btn-next').classList.toggle('hidden', !canNext);
+    $('btn-again').textContent = won ? '↻ Replay stage' : '↻ Try again';
+    show('btn-again'); show('btn-end-map');
     show('endScreen');
-    if (!TEST) $('btn-again').focus({ preventScroll: true });
+    if (!TEST) $(canNext ? 'btn-next' : 'btn-again').focus({ preventScroll: true });
   }
 
   function setRelaxed(on) {
@@ -722,21 +1214,30 @@
     settings.muted = on; store.set('muted', on);
     $('btn-mute').innerHTML = on ? '&#128263;' : '&#128266;';
   }
+  function play() {
+    Sound.init(); Sound.click();
+    if (!progress.tutorial) startTutorial(); else showMap();
+  }
 
   // ---------------------------------------------------------------- input
   answerBtns.forEach(function (b, i) { b.addEventListener('click', function () { onAnswer(i); }); });
   $('btn-continue').addEventListener('click', function () { Sound.click(); if (continueResolver) { var r = continueResolver; continueResolver = null; r(); } });
-  $('btn-play').addEventListener('click', startGame);
-  $('btn-help').addEventListener('click', function () { Sound.init(); Sound.click(); hide('intro'); show('help'); });
-  $('btn-help-back').addEventListener('click', function () { Sound.click(); hide('help'); show('intro'); });
-  $('btn-help-play').addEventListener('click', startGame);
+  $('btn-play').addEventListener('click', play);
+  $('btn-help').addEventListener('click', startTutorial);
   $('btn-fight').addEventListener('click', beginLevel);
   $('btn-pause').addEventListener('click', function () { Sound.click(); pause(); });
   $('btn-resume').addEventListener('click', function () { Sound.click(); resume(); });
-  $('btn-restart').addEventListener('click', startGame);
-  $('btn-menu').addEventListener('click', goToMenu);
-  $('btn-again').addEventListener('click', startGame);
-  $('btn-end-menu').addEventListener('click', goToMenu);
+  $('btn-restart').addEventListener('click', function () { if (mode === 'tutorial') startTutorial(); else playStage(game.levelIndex, true); });
+  $('btn-menu').addEventListener('click', showMap);
+  $('btn-again').addEventListener('click', function () { playStage(game.levelIndex, true); });
+  $('btn-next').addEventListener('click', function () {
+    if (mode === 'tutorial') { showMap(); return; }
+    if (!playStage(game.levelIndex + 1)) showMap();
+  });
+  $('btn-end-map').addEventListener('click', showMap);
+  $('btn-map-back').addEventListener('click', function () { Sound.click(); goToMenu(); });
+  $('btn-armoury').addEventListener('click', function () { Sound.click(); showArmoury(); });
+  $('btn-armoury-back').addEventListener('click', function () { Sound.click(); showMap(); });
   $('btn-mute').addEventListener('click', function () { Sound.init(); setMuted(!settings.muted); Sound.click(); });
   $('t-normal').addEventListener('click', function () { setRelaxed(false); });
   $('t-relaxed').addEventListener('click', function () { setRelaxed(true); });
@@ -785,19 +1286,19 @@
     if (k === '-' || k === '_') { cam.zoomBy(1.15); camInput(); return; }
     if (k === 'c' || k === 'C') { cam.reset(); camInput(); return; }
     var n = ['1', '2', '3', '4'].indexOf(k);
-    if (n >= 0 && game.phase === 'question') { e.preventDefault(); onAnswer(n); return; }
+    if (n >= 0 && (game.phase === 'question' || pendingAsk) && visible('answers')) { e.preventDefault(); onAnswer(n); return; }
     if (k === 'Enter' || k === ' ') {
       var target = visible('feedback') && visible('panel') ? 'btn-continue'
         : visible('levelScreen') ? 'btn-fight'
-        : visible('endScreen') ? 'btn-again'
+        : visible('endScreen') ? (visible('btn-next') ? 'btn-next' : 'btn-again')
         : visible('intro') ? 'btn-play' : null;
       if (target && document.activeElement && document.activeElement.tagName === 'BUTTON' && document.activeElement.id !== target) return; // let the focused button work
       if (target) { e.preventDefault(); $(target).click(); }
     }
   });
-  document.addEventListener('visibilitychange', function () { if (document.hidden && game.phase === 'question') pause(); });
-  window.addEventListener('resize', function () { World.resize(); layoutCamCtrls(); if (visible('panel')) fitQuestion(); });
-  window.addEventListener('orientationchange', function () { setTimeout(function () { World.resize(); fitQuestion(); }, 200); });
+  document.addEventListener('visibilitychange', function () { if (document.hidden && (game.phase === 'question' || pendingAsk)) pause(); });
+  window.addEventListener('resize', function () { World.resize(); layoutCamCtrls(); if (visible('panel')) fitQuestion(); placeOverlays(); });
+  window.addEventListener('orientationchange', function () { setTimeout(function () { World.resize(); fitQuestion(); placeOverlays(); }, 200); });
 
   // ---------------------------------------------------------------- main loop
   function step(dt) {
@@ -808,6 +1309,10 @@
         updateTimerUI();
         World.setApproach(1 - game.timeLeft / game.timeLimit);
         if (r) { chosenIndex = -1; handleResult(r); }
+      } else if (pendingAsk && pendingAsk.limit) {
+        pendingAsk.left -= dt;
+        if (pendingAsk.left <= 0) pendingAsk.left = pendingAsk.limit; // training: the timer just starts again
+        updateTimerUI(pendingAsk.left, pendingAsk.limit);
       }
     }
     // the camera still turns while paused, so players can look around
@@ -832,8 +1337,12 @@
   }
 
   window.KMA_APP = {
-    game: game, step: step, startGame: startGame, goToMenu: goToMenu, pause: pause, resume: resume,
-    world: World, cam: cam, visible: visible, init3D: init3D, get runId() { return runId; }
+    game: game, step: step, startGame: function (i) { return playStage(i || 0, true); }, playStage: playStage, goToMenu: goToMenu,
+    showMap: showMap, showArmoury: showArmoury, startTutorial: startTutorial, pause: pause, resume: resume,
+    world: World, cam: cam, visible: visible, init3D: init3D, showCamHint: showCamHint, freeRegion: freeRegion,
+    get progress() { return progress; }, set progress(p) { progress = p; saveProgress(); },
+    get mode() { return mode; }, get pending() { return pendingAsk; }, get lastUnlocks() { return lastUnlocks; },
+    get runId() { return runId; }
   };
 
   async function boot() {
@@ -847,11 +1356,12 @@
     } else { hide('scene'); show('no3d'); }
     goToMenu();
     if (!TEST) requestAnimationFrame(loop);
-    if (/demo/.test(location.hash)) { // used for screenshots: #demo or #demo3 (stage 3)
+    if (/demo/.test(location.hash)) { // used for screenshots: #demo, #demo3 (stage 3), #demo3boss
       var m = /demo(\d)/.exec(location.hash);
-      startGame();
-      if (m) { game.levelIndex = Math.min(5, Math.max(0, +m[1] - 1)); updateHUD(); showLevelIntro(); }
-      beginLevel();
+      progress.tutorial = true;
+      playStage(m ? +m[1] - 1 : 0, true);
+      if (/boss/.test(location.hash)) { game.correctInLevel = game.level.goal; game.phase = 'resolving'; game.advance(); hide('levelScreen'); updateHUD(); bossIntro(); }
+      else beginLevel();
     }
   }
   boot();

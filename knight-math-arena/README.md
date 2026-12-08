@@ -19,17 +19,26 @@ How the apps are built is explained in [`app/README.md`](app/README.md).
 
 ## How it plays
 
+- The first time, a short **training fight** against a practice dummy shows how to answer, what happens after a mistake, and how the timer works. It can be replayed from the title screen.
 - A skeleton walks toward the Knight carrying a maths problem. Tap the right answer (or press 1 to 4) before it arrives.
 - A right answer makes the Knight strike. Faster answers and answers in a row earn bonus points.
-- A wrong answer or running out of time costs one of 5 hearts, and a tip shows how to work the sum out.
-- There are 6 levels: sums up to 20, two-digit numbers, carrying and borrowing, missing numbers, three-digit numbers, then a mixed level with two-step sums. Each new level gives back 1 heart.
-- The game has a Normal or Relaxed timer, pause, sound on/off, a best score and a Play again button.
+- A wrong answer or running out of time costs one of 5 hearts. The feedback card shows the answer the child picked and why it was tempting, then a tip and one similar practice question (no heart lost).
+- There are 6 stages: sums up to 20, two-digit numbers, carrying and borrowing, missing numbers, three-digit numbers, then a mixed stage with two-step sums.
+- Each stage ends with a **boss**: a Skeleton Captain with an axe and shield who takes several right answers to beat. Stage 6 ends with the **Skeleton King** himself, with a gold crown and purple cloak, who asks two-step and missing-number questions.
+- The game has a Normal or Relaxed timer, pause, sound on/off and a Play again button.
+
+## Map, stars and armoury
+
+- The **stage map** shows all six stages. Clearing a stage opens the next one, and any open stage can be replayed at any time, so there is no restart from Level 1.
+- Each stage earns up to **3 stars for accuracy**, not speed: no mistakes gives 3 stars, up to 2 mistakes gives 2, otherwise 1.
+- The **armoury** holds 11 pieces of knight gear (capes, shields and weapons). Each one is earned by playing (beating a boss, collecting stars or a flawless stage), never bought or random. The armoury shows how to earn each locked piece.
+- Progress is saved on the device.
 
 ## Stages
 
-Each level has its own place, built from KayKit models, with its own sky, light and ground colours:
+Each stage has its own place, built from KayKit models, with its own sky, light and ground colours:
 
-| Level | Stage | What is there |
+| # | Stage | What is there |
 | --- | --- | --- |
 | 1 | Forest Gate | Trees, bushes, rocks and a training target |
 | 2 | Village Square | Houses, a tavern, market, well and windmill |
@@ -53,14 +62,14 @@ If a tree or wall gets between the camera and a fighter, it turns see-through un
 
 ## Tests
 
-Open the game with `#selftest` at the end of the address (for example `KnightMathArena.html#selftest`). It runs 89 checks: question generation for every level, scoring, levels, game over, winning, replay, pause, the on-screen layout, the camera controls, and the six stages. For each stage it checks that no prop stands on the fighting path and, from 648 camera angles, that both fighters stay on screen and any prop in the way turns see-through. Add `#selftest-no3d` to skip the 3D checks. The tab title shows `TESTS PASS` or `TESTS FAIL`.
+Open the game with `#selftest` at the end of the address (for example `KnightMathArena.html#selftest`). It runs 170 checks: question generation and tips for every level, mistake reasons and similar practice questions, stage and boss rules, stars, saved progress and gear unlocks, the training fight, the map and armoury screens, the mistake-and-practice flow, playing through all six stages, pause, the on-screen layout, the camera controls (including framing the bigger bosses), the six stages, and that the Knight never hides the skeleton when he strikes. For each stage it checks that no prop stands on the fighting path and, from 648 camera angles, that both fighters stay on screen and any prop in the way turns see-through. Add `#selftest-no3d` to skip the 3D checks. The tab title shows `TESTS PASS` or `TESTS FAIL`.
 
 ## Changing the game
 
 | File | What it holds |
 | --- | --- |
-| `src/logic.js` | Levels, question types, timers and scoring |
-| `src/app.js` | Screens, controls, 3D scene, camera, animations and sound |
+| `src/logic.js` | Levels, bosses, question types, mistake reasons, timers, scoring, stars, gear and saved progress |
+| `src/app.js` | Screens (map, armoury, training), controls, 3D scene, bosses, camera, animations and sound |
 | `src/stages.js` | The six stage layouts and the camera framing maths |
 | `src/style.css` | Layout, including the phone and landscape layouts |
 | `src/index.html` | Page structure and text |

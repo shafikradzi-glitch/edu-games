@@ -6,12 +6,12 @@ var KMA = (function () {
   var MAX_HEARTS = 5;
   var MINUS = '−';
 
-  // goal = skeletons to defeat (right answers) to clear the level
+  // goal = skeletons to defeat (right answers) before the stage's boss comes
   // time = seconds before the skeleton reaches the knight (Normal timer)
   var LEVELS = [
-    { id: 1, name: 'Forest Gate', skill: 'Add and subtract numbers up to 20', goal: 5, time: 15,
-      tip: 'Start from the bigger number and count on: 8 + 15 → 15, 16, 17 … 23.' },
-    { id: 2, name: 'Mossy Path', skill: 'Two-digit numbers', goal: 6, time: 18,
+    { id: 1, name: 'Forest Gate', skill: 'Adding and subtracting with numbers up to 20', goal: 5, time: 15,
+      tip: 'Make a ten first: 8 + 5 → 8 + 2 = 10, then 3 more makes 13.' },
+    { id: 2, name: 'Village Square', skill: 'Two-digit numbers', goal: 6, time: 18,
       tip: 'Add the tens first, then the ones: 34 + 25 → 34 + 20 = 54, then 54 + 5 = 59.' },
     { id: 3, name: 'Old Bridge', skill: 'Carrying and borrowing', goal: 6, time: 20,
       tip: 'When the ones make 10 or more, carry a ten: 47 + 38 → 40 + 30 = 70, 7 + 8 = 15, 70 + 15 = 85.' },
@@ -21,6 +21,16 @@ var KMA = (function () {
       tip: 'Hundreds, then tens, then ones: 345 + 230 → 345 + 200 = 545, then 545 + 30 = 575.' },
     { id: 6, name: "Skeleton King's Hall", skill: 'Mixed challenge: two steps and big numbers', goal: 8, time: 26,
       tip: 'Two steps? Work left to right: 48 + 30 ' + MINUS + ' 20 → 78 ' + MINUS + ' 20 = 58.' }
+  ];
+
+  // The boss at the end of each stage. Each right answer is one hit.
+  var BOSSES = [
+    { name: 'Captain Rattlebones', hp: 3 },
+    { name: 'Captain Grimjaw', hp: 3 },
+    { name: 'Captain Mossbone', hp: 4 },
+    { name: 'Captain Cryptkeeper', hp: 4 },
+    { name: 'Captain Ironskull', hp: 5 },
+    { name: 'The Skeleton King', hp: 6, king: true }
   ];
 
   function mulberry32(seed) {
@@ -41,17 +51,48 @@ var KMA = (function () {
     return arr;
   }
   function sym(op) { return op === '+' ? '+' : MINUS; }
+  function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
 
   // 345 -> [300, 40, 5] (zeros left out)
   function placeParts(n) {
     return [Math.floor(n / 100) * 100, Math.floor((n % 100) / 10) * 10, n % 10].filter(function (x) { return x > 0; });
+  }
+  function countList(from, n, step) {
+    var out = [];
+    for (var i = 1; i <= n; i++) out.push(from + i * step);
+    return out.join(', ');
+  }
+
+  // When b is one digit or a whole number of tens/hundreds, a "jump" would just repeat the sum,
+  // so explain it with make-ten, counting on/back, or "only the tens change".
+  function smallExplain(a, b, op) {
+    var res = op === '+' ? a + b : a - b;
+    if (b >= 10) {
+      var unit = b % 100 === 0 ? 'hundred' : 'ten', count = unit === 'hundred' ? b / 100 : b / 10;
+      return (op === '+' ? 'Add ' : 'Take away ') + plural(count, unit) + ': ' + a + ' ' + sym(op) + ' ' + b + ' = ' + res +
+        '. Only the ' + unit + 's digit changes.';
+    }
+    var ones = a % 10;
+    if (op === '+') {
+      if (ones > 0 && ones + b > 10) {
+        var up = 10 - ones, ten = a + up;
+        return 'Make a ten: ' + a + ' + ' + up + ' = ' + ten + ', then ' + (b - up) + ' more makes ' + res + '.';
+      }
+      return 'Count on ' + b + ' from ' + a + ': ' + countList(a, b, 1) + '. So ' + a + ' + ' + b + ' = ' + res + '.';
+    }
+    if (a > 10 && ones > 0 && b > ones) {
+      var low = a - ones;
+      return 'Go back to a ten: ' + a + ' ' + MINUS + ' ' + ones + ' = ' + low + ', then take ' + (b - ones) + ' more: ' +
+        low + ' ' + MINUS + ' ' + (b - ones) + ' = ' + res + '.';
+    }
+    return 'Count back ' + b + ' from ' + a + ': ' + countList(a, b, -1) + '. So ' + a + ' ' + MINUS + ' ' + b + ' = ' + res + '.';
   }
 
   // "Jump" strategy: add or take away the hundreds, then tens, then ones.
   function jumpExplain(a, b, op) {
     var res = op === '+' ? a + b : a - b;
     var parts = placeParts(b);
-    if (parts.length < 2) return a + ' ' + sym(op) + ' ' + b + ' = ' + res + '.';
+    if (parts.length < 2) return smallExplain(a, b, op);
     var cur = a, steps = [];
     parts.forEach(function (p) {
       var nx = op === '+' ? cur + p : cur - p;
@@ -67,30 +108,43 @@ var KMA = (function () {
     return ((a % 10) < (b % 10)) ? a - b + 10 : a - b - 10;
   }
 
+  // Each question carries the common wrong answers (slip, alt) and why each one tempts.
   function basic(a, b, op) {
     var answer = op === '+' ? a + b : a - b;
+    var slipWhy, altWhy;
+    if (op === '+') {
+      slipWhy = ((a % 10) + (b % 10) >= 10) ? 'That is what you get if you forget to carry the ten.' : 'That has one ten too many. Check the tens.';
+      altWhy = 'That is ' + Math.max(a, b) + ' ' + MINUS + ' ' + Math.min(a, b) + '. This sum is adding, not taking away.';
+    } else {
+      slipWhy = ((a % 10) < (b % 10)) ? 'That is what you get if you forget to borrow a ten.' : 'That has one ten too few. Check the tens.';
+      altWhy = 'That is ' + a + ' + ' + b + '. This sum is taking away, not adding.';
+    }
     return {
       kind: op === '+' ? 'add' : 'sub',
       text: a + ' ' + sym(op) + ' ' + b + ' = ?',
       answer: answer,
       explain: jumpExplain(a, b, op),
-      slip: slipFor(a, b, op),
-      alt: op === '+' ? Math.abs(a - b) : a + b // used the wrong sign
+      slip: slipFor(a, b, op), slipWhy: slipWhy,
+      alt: op === '+' ? Math.abs(a - b) : a + b, altWhy: altWhy // used the wrong sign
     };
   }
 
   // a + b = c, with one number hidden
   function missing(rng, a, b) {
-    var c = a + b;
+    var c = a + b, tooMany = 'That is one ten too many. Check the tens.', tooFew = 'That is one ten too few. Check the tens.';
     switch (ri(rng, 0, 3)) {
-      case 0: return { kind: 'missing', text: '? + ' + b + ' = ' + c, answer: a,
-        explain: 'Undo the + with a ' + MINUS + ': ' + c + ' ' + MINUS + ' ' + b + ' = ' + a + '.', slip: c + b, alt: a + 10 };
-      case 1: return { kind: 'missing', text: a + ' + ? = ' + c, answer: b,
-        explain: 'Undo the + with a ' + MINUS + ': ' + c + ' ' + MINUS + ' ' + a + ' = ' + b + '.', slip: c + a, alt: b - 10 };
-      case 2: return { kind: 'missing', text: '? ' + MINUS + ' ' + b + ' = ' + a, answer: c,
-        explain: 'Undo the ' + MINUS + ' with a +: ' + a + ' + ' + b + ' = ' + c + '.', slip: Math.abs(a - b), alt: c - 10 };
-      default: return { kind: 'missing', text: c + ' ' + MINUS + ' ? = ' + a, answer: b,
-        explain: 'What do you take from ' + c + ' to leave ' + a + '? ' + c + ' ' + MINUS + ' ' + a + ' = ' + b + '.', slip: c + a, alt: b + 10 };
+      case 0: return { kind: 'missing', form: 0, text: '? + ' + b + ' = ' + c, answer: a,
+        explain: 'Undo the + with a ' + MINUS + ': ' + c + ' ' + MINUS + ' ' + b + ' = ' + a + '.',
+        slip: c + b, slipWhy: 'That is ' + c + ' + ' + b + '. To undo a +, take away instead.', alt: a + 10, altWhy: tooMany };
+      case 1: return { kind: 'missing', form: 1, text: a + ' + ? = ' + c, answer: b,
+        explain: 'Undo the + with a ' + MINUS + ': ' + c + ' ' + MINUS + ' ' + a + ' = ' + b + '.',
+        slip: c + a, slipWhy: 'That is ' + c + ' + ' + a + '. To undo a +, take away instead.', alt: b - 10, altWhy: tooFew };
+      case 2: return { kind: 'missing', form: 2, text: '? ' + MINUS + ' ' + b + ' = ' + a, answer: c,
+        explain: 'Undo the ' + MINUS + ' with a +: ' + a + ' + ' + b + ' = ' + c + '.',
+        slip: Math.abs(a - b), slipWhy: 'That is ' + Math.max(a, b) + ' ' + MINUS + ' ' + Math.min(a, b) + '. To undo a ' + MINUS + ', add instead.', alt: c - 10, altWhy: tooFew };
+      default: return { kind: 'missing', form: 3, text: c + ' ' + MINUS + ' ? = ' + a, answer: b,
+        explain: 'What do you take from ' + c + ' to leave ' + a + '? ' + c + ' ' + MINUS + ' ' + a + ' = ' + b + '.',
+        slip: c + a, slipWhy: 'That is ' + c + ' + ' + a + '. Take ' + a + ' away from ' + c + ' instead.', alt: b + 10, altWhy: tooMany };
     }
   }
 
@@ -99,7 +153,8 @@ var KMA = (function () {
     var ab = a + b, ans = ab - c;
     return { kind: 'chain', text: a + ' + ' + b + ' ' + MINUS + ' ' + c + ' = ?', answer: ans,
       explain: 'Work left to right: ' + a + ' + ' + b + ' = ' + ab + ', then ' + ab + ' ' + MINUS + ' ' + c + ' = ' + ans + '.',
-      slip: ab + c, alt: ans + 10 };
+      slip: ab + c, slipWhy: 'That adds ' + c + ' at the end. The sum says take it away.',
+      alt: ans + 10, altWhy: 'That is one ten too many. Check the tens.' };
   }
 
   var GENERATORS = {
@@ -133,12 +188,13 @@ var KMA = (function () {
     6: function (rng) {
       var r = rng();
       if (r < 0.34) return chain(rng);
-      if (r < 0.67) { var a = ri(rng, 100, 499); return missing(rng, a, ri(rng, 100, 999 - a)); }
+      if (r < 0.67) return bigMissing(rng);
       if (rng() < 0.5) { var p = ri(rng, 150, 899); return basic(p, ri(rng, 100, Math.min(999 - p, 499)), '+'); }
       var x = ri(rng, 300, 999);
       return basic(x, ri(rng, 101, x - 50), '-');
     }
   };
+  function bigMissing(rng) { var a = ri(rng, 100, 499); return missing(rng, a, ri(rng, 100, 999 - a)); }
 
   // Four different, non-negative choices, one of them right.
   function makeChoices(rng, q) {
@@ -160,53 +216,112 @@ var KMA = (function () {
     return shuffle(rng, [ans].concat(picked));
   }
 
-  function generateQuestion(levelId, rng) {
-    rng = rng || Math.random;
-    var q = GENERATORS[levelId](rng);
+  function finish(q, levelId, rng) {
     q.level = levelId;
     q.choices = makeChoices(rng, q);
     return q;
   }
+  function generateQuestion(levelId, rng) {
+    rng = rng || Math.random;
+    return finish(GENERATORS[levelId](rng), levelId, rng);
+  }
 
+  // Boss questions: the hardest of a few tries for a Captain; the King works in three phases.
+  function bossQuestion(levelId, rng, boss) {
+    rng = rng || Math.random;
+    var q;
+    if (boss && boss.king) {
+      if (boss.hp > 4) q = chain(rng);
+      else if (boss.hp > 2) q = bigMissing(rng);
+      else q = GENERATORS[6](rng);
+    } else {
+      for (var i = 0; i < 4; i++) {
+        var c = GENERATORS[levelId](rng);
+        if (!q || c.answer > q.answer) q = c;
+      }
+    }
+    q = finish(q, levelId, rng);
+    q.boss = true;
+    return q;
+  }
+
+  // A new question that practises the same thing (same level and same kind of sum).
+  function similarQuestion(q, rng) {
+    rng = rng || Math.random;
+    var gen = GENERATORS[q.level] || GENERATORS[1], best = null;
+    for (var i = 0; i < 60; i++) {
+      var c = gen(rng);
+      if (c.text === q.text) continue;
+      if (c.kind === q.kind && (q.form === undefined || c.form === q.form)) { best = c; break; }
+      if (c.kind === q.kind && !best) best = c;
+    }
+    if (!best) best = q.kind === 'chain' ? chain(rng) : gen(rng);
+    best = finish(best, q.level || 1, rng);
+    best.practice = true;
+    return best;
+  }
+
+  // Why a wrong answer tempted the child. Returns one short sentence.
+  function mistakeReason(q, given) {
+    if (given === null || given === undefined) return 'Time ran out before you answered.';
+    var g = Number(given), d = Math.abs(g - q.answer);
+    if (g === q.slip && q.slipWhy) return q.slipWhy;
+    if (g === q.alt && q.altWhy) return q.altWhy;
+    if (d <= 2) return 'So close! You were only ' + d + ' away. Check the last step.';
+    if (d === 10) return 'Your ones are right, but the tens are off by one.';
+    if (d === 100) return 'Your tens and ones are right, but the hundreds are off by one.';
+    return 'That number does not fit this sum. Follow the steps below.';
+  }
+
+  // ---------------------------------------------------------------- one stage: skeletons, then the boss
   function Game(opts) {
     opts = opts || {};
     this.rng = opts.rng || Math.random;
     this.relaxed = !!opts.relaxed;
+    this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, opts.stage | 0));
     this.reset();
   }
   Game.prototype.reset = function () {
     this.score = 0;
     this.hearts = MAX_HEARTS;
-    this.levelIndex = 0;
     this.correctInLevel = 0;
     this.streak = 0;
     this.bestStreak = 0;
     this.totalCorrect = 0;
     this.totalAnswered = 0;
-    this.phase = 'levelIntro'; // levelIntro -> question -> resolving -> ready/levelIntro/over/won
+    this.mistakes = 0;
+    this.bossMistakes = 0;
+    this.boss = null;
+    this.phase = 'levelIntro'; // levelIntro -> question -> resolving -> ready / bossIntro / over / won
     this.question = null;
     this.timeLimit = 0;
     this.timeLeft = 0;
     this.paused = false;
     this.won = false;
     this.lastResult = null;
-    this.heartRefilled = false;
     this.lastText = '';
     return this;
   };
+  // Start (or replay) a stage with full hearts.
+  Game.prototype.startStage = function (i) {
+    this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, i | 0));
+    return this.reset();
+  };
   Object.defineProperty(Game.prototype, 'level', { get: function () { return LEVELS[this.levelIndex]; } });
+  Object.defineProperty(Game.prototype, 'bossInfo', { get: function () { return BOSSES[this.levelIndex]; } });
   Object.defineProperty(Game.prototype, 'timeScale', { get: function () { return this.relaxed ? 1.75 : 1; } });
+  Object.defineProperty(Game.prototype, 'isLastStage', { get: function () { return this.levelIndex === LEVELS.length - 1; } });
 
   Game.prototype.nextQuestion = function () {
-    if (this.phase !== 'levelIntro' && this.phase !== 'ready') return null;
+    if (this.phase !== 'levelIntro' && this.phase !== 'ready' && this.phase !== 'bossIntro') return null;
     var q;
     for (var i = 0; i < 8; i++) {
-      q = generateQuestion(this.level.id, this.rng);
+      q = this.boss ? bossQuestion(this.level.id, this.rng, this.boss) : generateQuestion(this.level.id, this.rng);
       if (q.text !== this.lastText) break;
     }
     this.lastText = q.text;
     this.question = q;
-    this.timeLimit = this.level.time * this.timeScale;
+    this.timeLimit = this.level.time * this.timeScale * (this.boss ? 1.25 : 1);
     this.timeLeft = this.timeLimit;
     this.phase = 'question';
     return q;
@@ -228,44 +343,48 @@ var KMA = (function () {
   Game.prototype._resolve = function (correct, timedOut, given) {
     this.totalAnswered++;
     var r = { correct: correct, timedOut: timedOut, given: given, answer: this.question.answer,
-      question: this.question, points: 0, bonus: { base: 0, speed: 0, streak: 0 } };
+      question: this.question, points: 0, bonus: { base: 0, speed: 0, streak: 0 }, boss: !!this.boss };
     if (correct) {
       this.streak++;
       this.bestStreak = Math.max(this.bestStreak, this.streak);
       this.totalCorrect++;
-      this.correctInLevel++;
-      var base = 10 * this.level.id;
+      var base = 10 * this.level.id * (this.boss ? 2 : 1);
       var speed = Math.round(10 * this.timeLeft / this.timeLimit);
       var streakBonus = Math.min(this.streak - 1, 5) * 5;
       r.points = base + speed + streakBonus;
       r.bonus = { base: base, speed: speed, streak: streakBonus };
       this.score += r.points;
+      if (this.boss) { this.boss.hp--; r.bossHit = true; }
+      else this.correctInLevel++;
     } else {
       this.streak = 0;
+      this.mistakes++;
+      if (this.boss) this.bossMistakes++;
       this.hearts = Math.max(0, this.hearts - 1);
+      r.reason = mistakeReason(this.question, given);
     }
     r.streak = this.streak;
     r.hearts = this.hearts;
     r.gameOver = this.hearts <= 0;
-    r.levelComplete = correct && this.correctInLevel >= this.level.goal;
-    r.gameWon = r.levelComplete && this.levelIndex === LEVELS.length - 1;
+    r.bossNext = !this.boss && correct && this.correctInLevel >= this.level.goal;
+    r.bossDefeated = !!this.boss && correct && this.boss.hp <= 0;
+    r.levelComplete = r.bossDefeated;
+    r.gameWon = r.bossDefeated && this.isLastStage;
     this.phase = 'resolving';
     this.lastResult = r;
     return r;
   };
 
-  // Call after the result animation. Returns what comes next.
+  // Call after the result animation. Returns what comes next: question, boss, won or over.
   Game.prototype.advance = function () {
     if (this.phase !== 'resolving') return this.phase;
-    this.heartRefilled = false;
     if (this.hearts <= 0) { this.phase = 'over'; this.won = false; return 'over'; }
-    if (this.correctInLevel >= this.level.goal) {
-      if (this.levelIndex >= LEVELS.length - 1) { this.phase = 'won'; this.won = true; return 'won'; }
-      this.levelIndex++;
-      this.correctInLevel = 0;
-      if (this.hearts < MAX_HEARTS) { this.hearts++; this.heartRefilled = true; }
-      this.phase = 'levelIntro';
-      return 'levelIntro';
+    if (this.boss && this.boss.hp <= 0) { this.phase = 'won'; this.won = true; return 'won'; }
+    if (!this.boss && this.correctInLevel >= this.level.goal) {
+      var b = BOSSES[this.levelIndex];
+      this.boss = { name: b.name, hp: b.hp, max: b.hp, king: !!b.king };
+      this.phase = 'bossIntro';
+      return 'boss';
     }
     this.phase = 'ready';
     return 'question';
@@ -274,15 +393,87 @@ var KMA = (function () {
   Game.prototype.accuracy = function () {
     return this.totalAnswered ? this.totalCorrect / this.totalAnswered : 0;
   };
-  Game.prototype.stars = function () {
-    if (!this.won) return 0;
-    var acc = this.accuracy();
-    return acc >= 0.9 ? 3 : acc >= 0.75 ? 2 : 1;
-  };
+  // Stars are for getting it right, never for speed: no mistakes 3, one or two mistakes 2, more 1.
+  function starsFor(mistakes) { return mistakes === 0 ? 3 : mistakes <= 2 ? 2 : 1; }
+  Game.prototype.stars = function () { return this.won ? starsFor(this.mistakes) : 0; };
+
+  // ---------------------------------------------------------------- saved progress and the Armoury
+  // Every item says exactly how it is earned. Nothing is random and nothing is bought.
+  var GEAR = [
+    { id: 'cape_red', slot: 'cape', name: 'Royal red cape', color: 0xb3261e, how: 'Ready from the start' },
+    { id: 'cape_green', slot: 'cape', name: 'Forest green cape', color: 0x2e8b3a, rule: { boss: 0 }, how: 'Beat the Forest Gate Captain' },
+    { id: 'cape_blue', slot: 'cape', name: 'River blue cape', color: 0x2563c9, rule: { boss: 2 }, how: 'Beat the Old Bridge Captain' },
+    { id: 'cape_gold', slot: 'cape', name: 'Golden cape', color: 0xe0a82e, rule: { boss: 5 }, how: 'Beat the Skeleton King' },
+    { id: 'shield_badge', slot: 'shield', name: 'Badge shield', model: 'shield', how: 'Ready from the start' },
+    { id: 'shield_round', slot: 'shield', name: 'Round shield', model: 'g_shield_round', rule: { stars: 5 }, how: 'Collect 5 stars' },
+    { id: 'shield_square', slot: 'shield', name: 'Tower shield', model: 'g_shield_square', rule: { flawless: 3 }, how: 'Beat the Bone Yard Captain with no mistakes' },
+    { id: 'shield_spikes', slot: 'shield', name: 'Spiked shield', model: 'g_shield_spikes', rule: { stars: 12 }, how: 'Collect 12 stars' },
+    { id: 'sword_knight', slot: 'sword', name: "Knight's sword", model: 'sword', how: 'Ready from the start' },
+    { id: 'axe', slot: 'sword', name: 'Battle axe', model: 'g_axe', rule: { boss: 1 }, how: 'Beat the Village Square Captain' },
+    { id: 'greatsword', slot: 'sword', name: 'Great sword', model: 'g_greatsword', rule: { stars3: 4 }, how: 'Get 3 stars at Castle Ruins' }
+  ];
+  var SLOTS = ['cape', 'shield', 'sword'];
+
+  function newProgress() {
+    return { v: 1, unlocked: 1, stars: [0, 0, 0, 0, 0, 0], bosses: [false, false, false, false, false, false],
+      flawless: [false, false, false, false, false, false], best: [0, 0, 0, 0, 0, 0],
+      gear: { cape: 'cape_red', shield: 'shield_badge', sword: 'sword_knight' }, tutorial: false };
+  }
+  // Takes whatever was saved (maybe nothing, maybe broken) and returns clean progress.
+  function loadProgress(saved) {
+    var p = newProgress(), n = LEVELS.length;
+    if (!saved || typeof saved !== 'object') return p;
+    p.unlocked = Math.max(1, Math.min(n, saved.unlocked | 0));
+    ['stars', 'best'].forEach(function (k) {
+      if (Array.isArray(saved[k])) for (var i = 0; i < n; i++) p[k][i] = Math.max(0, Math.min(k === 'stars' ? 3 : 1e9, saved[k][i] | 0));
+    });
+    ['bosses', 'flawless'].forEach(function (k) {
+      if (Array.isArray(saved[k])) for (var i = 0; i < n; i++) p[k][i] = !!saved[k][i];
+    });
+    p.tutorial = !!saved.tutorial;
+    if (saved.gear) SLOTS.forEach(function (s) {
+      var it = gearById(saved.gear[s]);
+      if (it && it.slot === s && gearEarned(p, it)) p.gear[s] = it.id;
+    });
+    return p;
+  }
+  function totalStars(p) { return p.stars.reduce(function (a, b) { return a + b; }, 0); }
+  function gearById(id) { for (var i = 0; i < GEAR.length; i++) if (GEAR[i].id === id) return GEAR[i]; return null; }
+  function gearEarned(p, item) {
+    var r = item.rule;
+    if (!r) return true;
+    if (r.boss !== undefined) return !!p.bosses[r.boss];
+    if (r.flawless !== undefined) return !!p.flawless[r.flawless];
+    if (r.stars !== undefined) return totalStars(p) >= r.stars;
+    if (r.stars3 !== undefined) return p.stars[r.stars3] >= 3;
+    return false;
+  }
+  function stageOpen(p, i) { return i >= 0 && i < p.unlocked; }
+  // Save a cleared stage. Returns what is new: unlocked stage index (or -1) and newly earned gear.
+  function recordStage(p, i, res) {
+    var before = GEAR.filter(function (g) { return gearEarned(p, g); }).map(function (g) { return g.id; });
+    var firstClear = !p.bosses[i];
+    p.stars[i] = Math.max(p.stars[i], res.stars | 0);
+    p.bosses[i] = true;
+    if (res.flawlessBoss) p.flawless[i] = true;
+    p.best[i] = Math.max(p.best[i], res.score | 0);
+    var opened = -1;
+    if (i + 1 < LEVELS.length && p.unlocked < i + 2) { p.unlocked = i + 2; opened = i + 1; }
+    var gear = GEAR.filter(function (g) { return gearEarned(p, g) && before.indexOf(g.id) < 0; });
+    return { opened: opened, gear: gear, firstClear: firstClear };
+  }
+  function equip(p, id) {
+    var it = gearById(id);
+    if (!it || !gearEarned(p, it)) return false;
+    p.gear[it.slot] = it.id;
+    return true;
+  }
 
   return {
-    MAX_HEARTS: MAX_HEARTS, LEVELS: LEVELS, MINUS: MINUS,
-    mulberry32: mulberry32, generateQuestion: generateQuestion, makeChoices: makeChoices,
-    jumpExplain: jumpExplain, Game: Game
+    MAX_HEARTS: MAX_HEARTS, LEVELS: LEVELS, BOSSES: BOSSES, MINUS: MINUS, GEAR: GEAR, SLOTS: SLOTS,
+    mulberry32: mulberry32, generateQuestion: generateQuestion, bossQuestion: bossQuestion, similarQuestion: similarQuestion,
+    makeChoices: makeChoices, jumpExplain: jumpExplain, mistakeReason: mistakeReason, starsFor: starsFor, Game: Game,
+    newProgress: newProgress, loadProgress: loadProgress, recordStage: recordStage, totalStars: totalStars,
+    gearById: gearById, gearEarned: gearEarned, stageOpen: stageOpen, equip: equip
   };
 })();

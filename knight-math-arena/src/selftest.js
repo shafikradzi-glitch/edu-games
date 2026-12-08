@@ -362,16 +362,19 @@
     var pins = document.querySelectorAll('.stage-pin');
     check('Map: only stage 1 is open; the others say how to open them', !pins[0].classList.contains('locked') &&
       Array.prototype.slice.call(pins, 1).every(function (p) { return p.classList.contains('locked') && /Clear/.test(p.textContent); }));
-    var art = $('mapArt');
-    check('Map: a plan of the kingdom with six areas joined by one road', art.querySelectorAll('.area').length === 6 && !!art.querySelector('.road') && art.querySelectorAll('.trail').length === 6);
-    function knightFoot() { var r = $('mapKnight').getBoundingClientRect(); return { x: (r.left + r.right) / 2, y: r.bottom }; }
-    function pinCentre(i) { var r = document.querySelectorAll('.stage-pin')[i].getBoundingClientRect(); return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }; }
+    var W3 = app.world, has3D = !!W3.ok, MD = W3.debug;
+    check('Map: a 3D model of the kingdom with six areas joined by one road', !has3D || (MD.mapMode() && MD.mapGroup.visible && MD.mapAreas.length === 6 && !!MD.road && MD.stageGroups.every(function (g) { return !g.visible; })));
+    function knightFoot() { return W3.mapKnightScreen(); }
+    function areaPt(i) { return W3.mapScreen(i); }
     function near(a, b, d) { return Math.abs(a.x - b.x) < d && Math.abs(a.y - b.y) < d; }
-    check('Map: the Knight stands on stage 1 at the start', app.mapAt() === 0 && $('mapKnight').getAttribute('data-at') === '0' && near(knightFoot(), pinCentre(0), 40));
-    var labels = Array.prototype.map.call(document.querySelectorAll('.stage-pin .label'), function (l) { return l; });
+    function inMapView(p) { var r = MD.region(); return p.x > 0 && p.x < r.vw && p.y > r.top && p.y < r.top + r.vh; }
+    check('Map: the Knight stands on stage 1 at the start, in view', app.mapAt() === 0 && (!has3D || (near(knightFoot(), areaPt(0), 3) && inMapView(knightFoot()) && MD.knightAnim() === 'Idle_A')));
+    var labels = Array.prototype.slice.call(document.querySelectorAll('.stage-pin .label'));
     var clash = [];
     labels.forEach(function (a, i) { labels.forEach(function (b, j) { if (i < j && overlaps(a, b)) clash.push(i + 1 + '/' + (j + 1)); }); });
-    check('Map: the plan, stage names and the Knight fit on screen without overlapping', rectOk($('mapWorld')) && labels.every(rectOk) && rectOk($('mapKnight')) && clash.length === 0, clash.join(' '));
+    var bars = [$('mapTop'), $('mapBottom')], underBar = [];
+    Array.prototype.forEach.call(pins, function (p, i) { if (overlaps(p, bars[0]) || overlaps(p, bars[1]) || overlaps(p.querySelector('.label'), bars[1])) underBar.push(i + 1); });
+    check('Map: stage markers and names fit on screen, clear of each other and of the bars', labels.every(rectOk) && Array.prototype.every.call(pins, rectOk) && clash.length === 0 && underBar.length === 0, clash.join(' ') + ' | ' + underBar.join(' '));
     pins[3].click();
     check('Map: tapping a locked stage says how to open it', /Clear Old Bridge/.test($('mapInfo').textContent));
     check('Map: a locked stage does not start', app.visible('mapScreen') && app.mode === 'map');
@@ -515,14 +518,16 @@
     check('Stage clear: says what was unlocked (next stage and a cape)', /Village Square/.test($('endUnlocks').textContent) && /Forest green cape/.test($('endUnlocks').textContent), $('endUnlocks').textContent);
     check('Stage clear: progress saved', app.progress.unlocked === 2 && app.progress.stars[0] === 3 && app.progress.bosses[0] && app.progress.best[0] === G.score);
     $('btn-end-map').click();
-    check('Walk: back on the map the Knight starts at the stage he cleared', app.mapAt() === 0 && document.querySelector('.stage-pin[data-stage="1"]').classList.contains('waiting'));
+    check('Walk: back on the map the Knight starts at the stage he cleared', app.mapAt() === 0 && document.querySelector('.stage-pin[data-stage="1"]').classList.contains('waiting') && (!has3D || near(knightFoot(), areaPt(0), 3)));
     await run(1.5);
-    var mid = knightFoot(), p0 = pinCentre(0), p1 = pinCentre(1);
-    check('Walk: the Knight marches along the road toward the next area', $('mapKnight').classList.contains('walking') && $('mapKnight').getAttribute('data-at') === 'road' &&
-      !near(mid, p0, 12) && !near(mid, p1, 12) && mid.x > Math.min(p0.x, p1.x) - 30 && mid.x < Math.max(p0.x, p1.x) + 30);
+    if (has3D) {
+      var mid = knightFoot(), p0 = areaPt(0), p1 = areaPt(1);
+      check('Walk: the 3D Knight walks along the road toward the next area', MD.knightAnim() === 'Walking_A' &&
+        !near(mid, p0, 12) && !near(mid, p1, 12) && mid.x > Math.min(p0.x, p1.x) - 40 && mid.x < Math.max(p0.x, p1.x) + 40 && MD.mapTrail() > 0.02 && MD.mapTrail() < 1 / 6);
+    }
     await run(2.5);
-    check('Walk: he arrives at Village Square, which opens, and the road behind him turns gold', app.mapAt() === 1 && !$('mapKnight').classList.contains('walking') &&
-      near(knightFoot(), pinCentre(1), 40) && $('mapArt').querySelector('.trail[data-seg="0"]').classList.contains('done') &&
+    check('Walk: he arrives at Village Square, which opens, and the road behind him turns gold', app.mapAt() === 1 &&
+      (!has3D || (near(knightFoot(), areaPt(1), 3) && MD.knightAnim() === 'Idle_A' && Math.abs(MD.mapTrail() - 1 / 6) < 0.01)) &&
       document.querySelector('.stage-pin[data-stage="1"]').classList.contains('arrive') && /Village Square/.test($('mapInfo').textContent));
     pins = document.querySelectorAll('.stage-pin');
     check('Map: stage 1 shows ★★★ and its Captain badge; stage 2 is open', /★★★/.test(pins[0].textContent) && /🛡/.test(pins[0].textContent) && !pins[1].classList.contains('locked') && pins[2].classList.contains('locked'));
@@ -564,7 +569,7 @@
     app.showMap();
     check('Map: shows 17 / 18 stars and a crown for the King', /17 \/ 18/.test($('mapStars').textContent) && /👑/.test(document.querySelectorAll('.stage-pin')[5].textContent));
     await run(4);
-    check('Walk: after the King the Knight marches to the throne', app.mapAt() === 6 && $('mapArt').querySelectorAll('.trail.done').length === 6 && /throne/.test($('mapInfo').textContent));
+    check('Walk: after the King the Knight marches to the throne', app.mapAt() === 6 && (!has3D || MD.mapTrail() > 0.999) && /throne/.test($('mapInfo').textContent));
     $('btn-armoury').click();
     check('Armoury: everything is earned after a near-perfect run', document.querySelectorAll('#armouryList .gear.locked').length === 0);
     document.querySelector('[data-gear="cape_gold"]').click();
@@ -680,6 +685,41 @@
     app.goToMenu();
     check('3D: main menu shows the first stage again', Wd.stage === 0);
     app.cam.reset();
+
+    // the 3D kingdom map
+    var savedProgress = app.progress, mp = KMA.newProgress(); mp.tutorial = true;
+    KMA.recordStage(mp, 0, { stars: 3, flawlessBoss: true, score: 100 });
+    app.progress = mp;
+    app.walkNext(0);
+    app.showMap();
+    function nearPt(a, b, d) { return Math.abs(a.x - b.x) < d && Math.abs(a.y - b.y) < d; }
+    function inView(pt) { var r = D.region(); return pt.x > 0 && pt.x < r.vw && pt.y > r.top && pt.y < r.top + r.vh; }
+    check('Map 3D: the kingdom island replaces the stage, with six areas joined by one road', D.mapMode() && D.mapGroup.visible && D.mapAreas.length === 6 && !!D.road &&
+      D.stageGroups.every(function (g) { return !g.visible; }) && Math.abs(D.knight.scale.x - 2.2) < 1e-6);
+    var areas3 = [0, 1, 2, 3, 4, 5].map(function (i) { return Wd.mapScreen(i); });
+    check('Map 3D: every area and the Knight are in view between the bars', areas3.every(inView) && inView(Wd.mapKnightScreen()) && nearPt(Wd.mapKnightScreen(), areas3[0], 3), JSON.stringify(areas3));
+    var pins3 = Array.prototype.slice.call(document.querySelectorAll('.stage-pin')), labels3 = pins3.map(function (p) { return p.querySelector('.label'); });
+    var clash3 = [], bars3 = [$('mapTop'), $('mapBottom')];
+    pins3.forEach(function (a, i) {
+      var r = a.getBoundingClientRect();
+      if (Math.abs((r.left + r.right) / 2 - areas3[i].x) > 2) clash3.push('pin ' + (i + 1) + ' not under its area');
+      if (!rectOk(a) || (labels3[i].getBoundingClientRect().width > 0 && !rectOk(labels3[i])) || r.height < 44) clash3.push('pin ' + (i + 1) + ' off screen');
+      if (bars3.some(function (b) { return overlaps(a, b) || overlaps(labels3[i], b); })) clash3.push('pin ' + (i + 1) + ' under a bar');
+      pins3.forEach(function (b, j) { if (i < j && (overlaps(labels3[i], labels3[j]) || overlaps(a, b) || overlaps(labels3[i], b) || overlaps(a, labels3[j]))) clash3.push((i + 1) + '/' + (j + 1)); });
+    });
+    check('Map 3D: stage markers sit under their areas, on screen and clear of each other and the bars', clash3.length === 0, clash3.join(', '));
+    check('Map 3D: the road is gold only up to where the Knight starts', D.mapTrail() === 0 && D.knightAnim() === 'Idle_A');
+    await run(1.6);
+    var midK = Wd.mapKnightScreen();
+    check('Map 3D: the Knight walks along the road (walking animation, between the two areas)', D.knightAnim() === 'Walking_A' && !nearPt(midK, areas3[0], 12) && !nearPt(midK, areas3[1], 12) &&
+      D.mapTrail() > 0.02 && D.mapTrail() < 1 / 6 && inView(midK));
+    await run(2.5);
+    check('Map 3D: he stops at the next area, faces the camera and the road behind him is gold', nearPt(Wd.mapKnightScreen(), areas3[1], 3) && D.knightAnim() === 'Idle_A' &&
+      Math.abs(D.mapTrail() - 1 / 6) < 0.01 && Math.abs(D.knight.rotation.y - D.mapYaw()) < 1e-6 && app.mapAt() === 1);
+    document.querySelector('.stage-pin[data-stage="1"]').click();
+    check('Map 3D: tapping a stage leaves the map for that stage, Knight back to normal size', !D.mapMode() && !D.mapGroup.visible && Wd.stage === 1 && D.stageGroups[1].visible && Math.abs(D.knight.scale.x - 1) < 1e-6);
+    app.progress = savedProgress;
+    app.goToMenu();
   }
 
   function finish() {

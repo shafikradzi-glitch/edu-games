@@ -93,6 +93,7 @@
     skeletonLeave: function () { return wait(0.4); },
     reset: function () {}, victory: function () {}, defeat: function () {}, equip: function () {},
     setStage: function (i) { World.stage = i; }, snapCamera: function () {},
+    showMap: function () {}, mapPlace: function () {}, mapWalk: function () { return wait(2.4); }, mapScreen: function () { return null; }, mapKnightScreen: function () { return null; },
     update: function () {}, render: function () {}, resize: function () {}
   };
 
@@ -218,6 +219,7 @@
 
     World.setStage = function (i) {
       i = Math.max(0, Math.min(W.STAGES.length - 1, i | 0));
+      leaveMap();
       World.stage = i;
       var st = W.STAGES[i];
       stageGroups.forEach(function (g, j) { g.visible = j === i; });
@@ -371,6 +373,7 @@
       camera.aspect = region.vw / region.vh;
       camera.setViewOffset(region.vw, region.vh, 0, -region.top, w, h);
       camera.updateProjectionMatrix();
+      if (mapMode) fitMapCamera();
     };
 
     function framing() {
@@ -392,6 +395,7 @@
       camera.updateMatrixWorld();
     }
     World.snapCamera = function () {
+      if (mapMode) { placeMapCamera(mapDist); return; }
       var f = framing();
       camTarget.set(f.target.x, f.target.y, f.target.z); camDist = f.dist;
       view.yaw = cam.yaw; view.pitch = cam.pitch; view.zoom = cam.zoom;
@@ -617,6 +621,7 @@
       });
       if (crown.parent) gem.rotation.y += dt * 2;
       // slow tour of the arena on the menus, until the player touches the camera
+      if (mapMode) { placeMapCamera(mapDist); return; }
       if (onMenu() && performance.now() - lastCamInput > 4000) cam.rotate(dt * 0.15, 0);
       var f = framing(), k = 1 - Math.exp(-dt * 3.5), kv = 1 - Math.exp(-dt * 12);
       camTarget.x += (f.target.x - camTarget.x) * k; camTarget.y += (f.target.y - camTarget.y) * k; camTarget.z += (f.target.z - camTarget.z) * k;
@@ -628,6 +633,170 @@
     };
     World.render = function () { renderer.render(scene, camera); };
 
+    // ---------- the kingdom map: a small 3D model of the whole kingdom
+    // Six areas, one for each stage, joined by one road that ends at the throne. The Knight walks it.
+    var MAP_PTS = [[-18.2, 10.1], [-6.0, 4.8], [6.0, 10.6], [18.2, 4.2], [8.1, -5.3], [-9.1, -6.7], [-20.2, -11.8]];
+    var MAP_KNIGHT_SCALE = 2.2, ROAD_SAMPLES = 300;
+    var mapGroup = new THREE.Group(); mapGroup.visible = false; scene.add(mapGroup);
+    var mapMode = false, mapYaw = 0, mapPitch = 0.98, mapDist = 60, mapTarget = new THREE.Vector3(-0.4, 0, -0.8), mapTrailT = 0;
+    var mapCurve = new THREE.CatmullRomCurve3(MAP_PTS.map(function (p) { return new THREE.Vector3(p[0], 0, p[1]); }), false, 'catmullrom', 0.5);
+    var mapAreas = [];
+    function mapProp(key, x, z, size, ry, fitWidth, parent) {
+      if (!got[key]) return null;
+      var o = got[key].scene.clone(true), bs = baseSize(key);
+      o.scale.setScalar(fitWidth ? size / bs.w : size / bs.h);
+      o.position.set(x, 0, z); o.rotation.y = ry || 0;
+      shadows(o); (parent || mapGroup).add(o);
+      return o;
+    }
+    // island in the sea
+    var sea = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshLambertMaterial({ color: 0x3d8cc8 }));
+    sea.rotation.x = -Math.PI / 2; sea.position.y = -0.9; mapGroup.add(sea);
+    var cliff = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.06, 1, 72), new THREE.MeshLambertMaterial({ color: 0x9c7a4c }));
+    cliff.scale.set(27.4, 1, 19.4); cliff.position.y = -0.55; mapGroup.add(cliff);
+    var island = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.3, 72), new THREE.MeshLambertMaterial({ color: 0x5f9a45 }));
+    island.scale.set(27, 1, 19); island.position.y = -0.15; island.receiveShadow = true; mapGroup.add(island);
+    // the road: a ribbon along the curve; a gold ribbon on top shows how far the Knight has marched
+    function ribbon(width, y, mat) {
+      var pos = [], L = [], R = [], i;
+      for (i = 0; i <= ROAD_SAMPLES; i++) {
+        var t = i / ROAD_SAMPLES, p = mapCurve.getPoint(t), tg = mapCurve.getTangent(t);
+        var sx = -tg.z * width / 2, sz = tg.x * width / 2;
+        L.push([p.x + sx, y, p.z + sz]); R.push([p.x - sx, y, p.z - sz]);
+      }
+      for (i = 0; i < ROAD_SAMPLES; i++) {
+        [L[i], L[i + 1], R[i], R[i], L[i + 1], R[i + 1]].forEach(function (v) { pos.push(v[0], v[1], v[2]); });
+      }
+      var g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.computeVertexNormals();
+      var m = new THREE.Mesh(g, mat); m.receiveShadow = true; mapGroup.add(m);
+      return m;
+    }
+    ribbon(2.1, 0.04, new THREE.MeshLambertMaterial({ color: 0x9c7a45, side: THREE.DoubleSide }));
+    var road = ribbon(1.6, 0.06, new THREE.MeshLambertMaterial({ color: 0xd2b47a, side: THREE.DoubleSide }));
+    var trail = ribbon(0.75, 0.08, new THREE.MeshLambertMaterial({ color: 0xf2c94c, emissive: 0x4a3400, side: THREE.DoubleSide }));
+    function setTrail(t) { mapTrailT = Math.max(0, Math.min(1, t)); trail.geometry.setDrawRange(0, Math.round(mapTrailT * ROAD_SAMPLES) * 6); }
+
+    // each area: a patch of that stage's ground with some of its own scenery, kept clear of the road
+    var AREA_PROPS = {
+      forest: [['tree1', 3.4, 3.2], ['tree2', 3.8, 3.6], ['tree3', 3.0, 3.4], ['tree4', 3.4, 3.0], ['bush', 0.9, 2.4], ['rock', 1.1, 3.0], ['tree1', 2.8, 3.8], ['bush2', 0.8, 2.6]],
+      village: [['home_a', 3.0, 3.4], ['windmill', 4.6, 3.6], ['home_b', 3.0, 3.4], ['well', 1.5, 2.4], ['tavern', 3.2, 3.6], ['market', 2.0, 2.8], ['tree1', 2.6, 4.0]],
+      river: [['watermill', 3.0, 3.6], ['treeS', 2.8, 3.4], ['tree2', 3.0, 3.6], ['bush', 0.9, 2.6], ['rockS', 0.9, 2.8], ['treeS', 2.6, 3.8]],
+      graveyard: [['destroyed', 2.4, 3.4], ['bare1', 3.0, 3.4], ['bare2', 3.0, 3.6], ['lantern', 0.8, 2.4], ['chunks', 0.8, 2.6], ['rock3', 1.0, 3.0], ['sk_shield', 0.6, 2.4]],
+      castle: [['towerA', 4.4, 3.6], ['wall', 2.4, 3.4], ['corner', 2.4, 3.4], ['wallgate', 2.8, 3.6], ['bricks', 0.8, 2.4], ['rock2', 1.1, 3.0]],
+      night: [['castle', 6.0, 4.6], ['towerB', 4.2, 3.4], ['towerB', 4.2, 3.4], ['flag', 2.0, 2.4], ['torch', 1.2, 2.2], ['bare2', 3.0, 3.8]]
+    };
+    function angleTo(a, b) { return Math.atan2(b[1] - a[1], b[0] - a[0]); }
+    function angGap(a, b) { var d = Math.abs(a - b) % (Math.PI * 2); return d > Math.PI ? Math.PI * 2 - d : d; }
+    W.STAGES.forEach(function (st, i) {
+      var c = MAP_PTS[i], area = new THREE.Group(); area.position.set(c[0], 0, c[1]); mapGroup.add(area);
+      var patch = new THREE.Mesh(new THREE.CircleGeometry(4.8, 40), new THREE.MeshLambertMaterial({ color: st.ground }));
+      patch.rotation.x = -Math.PI / 2; patch.position.y = 0.02 + i * 0.002; patch.receiveShadow = true; area.add(patch);
+      var roads = [];
+      if (i > 0) roads.push(angleTo(c, MAP_PTS[i - 1]));
+      roads.push(angleTo(c, MAP_PTS[i + 1]));
+      var tangent = mapCurve.getTangent(i / (MAP_PTS.length - 1));
+      if (st.water) { // the river crosses the road under a bridge
+        var river = new THREE.Group(); river.rotation.y = -Math.atan2(tangent.z, tangent.x); area.add(river);
+        var wg = new THREE.PlaneGeometry(2.6, 15); wg.rotateX(-Math.PI / 2);
+        var water = new THREE.Mesh(wg, new THREE.MeshLambertMaterial({ color: st.water.color })); water.position.y = 0.09; river.add(water);
+        mapProp('bridge', 0, 0, 4.4, 0, true, river);
+        roads.push(angleTo([0, 0], [-tangent.z, tangent.x]), angleTo([0, 0], [tangent.z, -tangent.x]));
+      }
+      var slots = [];
+      for (var k = 0; k < 12; k++) {
+        var a = k / 12 * Math.PI * 2 + 0.26;
+        if (roads.every(function (r) { return angGap(a, r) > 0.62; })) slots.push(a);
+      }
+      // big things first, on the side away from the camera when we can
+      slots.sort(function (a, b) { return Math.sin(a) - Math.sin(b); });
+      AREA_PROPS[st.theme].forEach(function (p, j) {
+        if (j >= slots.length) return;
+        var a = slots[j];
+        mapProp(p[0], Math.cos(a) * p[2], Math.sin(a) * p[2], p[1], a * 1.7 + j, false, area);
+      });
+      mapAreas.push(area);
+    });
+    // the throne at the end of the road
+    var throne = new THREE.Group(), tp = MAP_PTS[MAP_PTS.length - 1]; throne.position.set(tp[0], 0, tp[1]); mapGroup.add(throne);
+    var dais = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.1, 0.6, 24), new THREE.MeshLambertMaterial({ color: 0xbfb7a6 }));
+    dais.position.y = 0.3; dais.castShadow = dais.receiveShadow = true; throne.add(dais);
+    var bigCrown = crown.clone(true); bigCrown.scale.setScalar(4.2); bigCrown.position.set(0, 1.35, 0); throne.add(bigCrown);
+    mapProp('flag', -2.4, -1.2, 2.4, 0, false, throne); mapProp('flag', 2.4, -1.2, 2.4, 0, false, throne);
+
+    // The camera looks down on the island; on tall screens the island turns so the road runs up the screen.
+    var mapCorners = [];
+    MAP_PTS.forEach(function (p) { mapCorners.push(new THREE.Vector3(p[0], 0, p[1]), new THREE.Vector3(p[0], 5.2, p[1])); });
+    var pv = new THREE.Vector3();
+    function toScreen(v) { pv.copy(v).project(camera); return { x: (pv.x + 1) / 2 * innerWidth, y: (1 - pv.y) / 2 * innerHeight }; }
+    function placeMapCamera(d) {
+      camera.position.set(mapTarget.x + d * Math.cos(mapPitch) * Math.sin(mapYaw), mapTarget.y + d * Math.sin(mapPitch), mapTarget.z + d * Math.cos(mapPitch) * Math.cos(mapYaw));
+      camera.lookAt(mapTarget); camera.updateMatrixWorld();
+    }
+    function mapFits(d) {
+      placeMapCamera(d);
+      var mx = Math.min(64, region.vw * 0.12), bottom = region.top + region.vh - 92, top = region.top + 6;
+      return mapCorners.every(function (v, j) {
+        var s = toScreen(v);
+        if (s.x < mx || s.x > region.vw - mx) return false;
+        return j % 2 ? s.y >= top : s.y <= bottom;
+      });
+    }
+    function fitMapCamera() {
+      mapYaw = region.vw < region.vh * 0.95 ? -Math.PI / 2 : 0;
+      var lo = 8, hi = 400;
+      for (var it = 0; it < 30; it++) { var mid = (lo + hi) / 2; if (mapFits(mid)) hi = mid; else lo = mid; }
+      mapDist = hi; placeMapCamera(mapDist);
+      if (mapMode) faceCamera();
+    }
+    function faceCamera() { knightRoot.rotation.set(0, mapYaw, 0); }
+
+    World.showMap = function (at, walked) {
+      mapMode = true;
+      stageGroups.forEach(function (g) { g.visible = false; });
+      ground.visible = path.visible = ring.visible = false; mapGroup.visible = true;
+      Object.keys(foes).forEach(function (k) { foes[k].root.visible = false; });
+      scene.background.set(0x9fd0ea); scene.fog.color.set(0x9fd0ea); scene.fog.near = 120; scene.fog.far = 400;
+      hemi.color.set(0xe3efff); hemi.groundColor.set(0x4a6a3a); hemi.intensity = 0.7;
+      sun.color.set(0xffefd6); sun.intensity = 1.05; sun.position.set(-16, 36, 24); sun.target.position.set(0, 0, 0);
+      sc.left = -32; sc.right = 32; sc.top = 32; sc.bottom = -32; sc.far = 120; sc.updateProjectionMatrix();
+      knightRoot.scale.setScalar(MAP_KNIGHT_SCALE);
+      setTrail(walked / (MAP_PTS.length - 1));
+      World.mapPlace(at);
+      fitMapCamera();
+    };
+    World.mapPlace = function (at) {
+      var p = MAP_PTS[Math.max(0, Math.min(MAP_PTS.length - 1, at))];
+      knightRoot.position.set(p[0], 0, p[1]); faceCamera();
+      knight.play('Idle_A', { fade: 0 });
+    };
+    World.mapWalk = function (from, to, onStep) {
+      var n = MAP_PTS.length - 1, t0 = from / n, t1 = to / n, base = mapTrailT;
+      knight.play('Walking_A', { speed: 1.25 });
+      return tween(2.4, function (k) {
+        var t = t0 + (t1 - t0) * k, p = mapCurve.getPoint(t), tg = mapCurve.getTangent(t);
+        knightRoot.position.set(p.x, 0, p.z);
+        knightRoot.rotation.set(0, Math.atan2(tg.x, tg.z), 0);
+        setTrail(Math.max(base, t));
+        if (onStep) onStep(k);
+      }).then(function () {
+        if (!mapMode) return;
+        faceCamera();
+        knight.play('Idle_A');
+      });
+    };
+    World.mapScreen = function (i) { var p = MAP_PTS[i]; return toScreen(pv.set(p[0], 0, p[1]).clone()); };
+    World.mapKnightScreen = function () { return toScreen(pv.set(knightRoot.position.x, 0, knightRoot.position.z).clone()); };
+    function leaveMap() {
+      if (!mapMode) return;
+      mapMode = false; mapGroup.visible = false;
+      ground.visible = path.visible = ring.visible = true;
+      sc.left = -16; sc.right = 16; sc.top = 16; sc.bottom = -16; sc.far = 60; sc.updateProjectionMatrix();
+      sun.target.position.set(0, 0, -3);
+      knightRoot.scale.setScalar(1);
+    }
+
     // for the self-tests
     World.debug = {
       THREE: THREE, camera: camera, knight: knightRoot, get skeleton() { return skelRoot; }, foes: foes, stageGroups: stageGroups,
@@ -636,7 +805,9 @@
       setApproach: function (k) { approach = k; skelRoot.position.z = skelZ(); },
       setFoe: setFoe, foeHeight: function () { return foe.h; }, crown: crown,
       held: function () { return { sword: knightRH && knightRH.children[0], shield: knightLH && knightLH.children[0], cape: capeMesh }; },
-      heldModel: function (key) { return heldModels[key]; }
+      heldModel: function (key) { return heldModels[key]; },
+      mapGroup: mapGroup, mapAreas: mapAreas, road: road, mapMode: function () { return mapMode; }, mapTrail: function () { return mapTrailT; },
+      mapYaw: function () { return mapYaw; }, knightAnim: function () { return knight.current ? knight.current.getClip().name : ''; }
     };
 
     World.ok = true;
@@ -668,6 +839,12 @@
     var w = window.innerWidth, h = window.innerHeight;
     var top = 0, vw = w, vh = h, panel = $('panel'), hud = $('hud');
     if (!hud.classList.contains('hidden')) top = Math.max(0, Math.min(h * 0.3, hud.getBoundingClientRect().bottom - 12));
+    if (!$('mapScreen').classList.contains('hidden')) { // the 3D map fills the space between its top and bottom bars
+      var tb = $('mapTop').getBoundingClientRect(), bb = $('mapBottom').getBoundingClientRect();
+      if (bb.left > w * 0.4) return { vw: Math.max(200, Math.min(tb.left, bb.left) - 6), vh: h, top: 0, w: w, h: h }; // bars at the side
+      top = tb.bottom;
+      return { vw: w, vh: Math.max(120, bb.top - top), top: top, w: w, h: h };
+    }
     vh = h - top;
     if (!panel.classList.contains('hidden')) {
       var r = panel.getBoundingClientRect();
@@ -968,7 +1145,7 @@
     if (!force && !KMA.stageOpen(progress, i)) return false;
     Sound.init();
     resetRun();
-    mode = 'stage';
+    mode = 'stage'; mapAt = i; mapWalk = null;
     game.relaxed = settings.relaxed;
     game.paused = false;
     game.startStage(i);
@@ -993,23 +1170,47 @@
     show('intro');
   }
 
+  // ---------------------------------------------------------------- the kingdom map
+  // A small 3D model of the kingdom: six areas joined by one road. The Knight stands at the stage he
+  // last fought at, and after a stage is cleared he walks along the road to the next one.
+  var mapAt = -1;          // where the Knight stands: a stage index, or 6 for the throne after the King
+  var mapWalk = null;      // { from, to } set when a stage is won; the walk plays on the next map visit
+  var mapWalking = false;
+
+  function restingSpot() { return progress.bosses[KMA.LEVELS.length - 1] ? KMA.LEVELS.length : Math.min(progress.unlocked, KMA.LEVELS.length) - 1; }
+  function walkedCount() { var w = 0; while (w < KMA.LEVELS.length && progress.bosses[w]) w++; return w; }
+
   function showMap() {
     resetRun();
     mode = 'map';
     game.phase = 'menu'; game.paused = false;
     World.reset();
     var st = Math.min(progress.unlocked, KMA.LEVELS.length) - 1;
-    World.setStage(st);
     hideScreens(); hide('hud'); hide('camCtrls'); hidePanel();
-    World.snapCamera();
     document.body.setAttribute('data-stage', W.STAGES[st].theme);
-    renderMap();
+    if (mapAt < 0) mapAt = restingSpot();
+    var walk = mapWalk; mapWalk = null;
+    if (walk) mapAt = walk.from;
+    mapWalking = false;
     show('mapScreen');
+    renderMap();
+    World.resize();
+    var done = walkedCount();
+    World.showMap(mapAt, walk && done <= walk.from + 1 ? walk.from : done);
+    World.snapCamera();
+    placePins();
+    mapInfo(walk ? 'Stage clear! Your Knight marches on…' : 'Tap a stage to fight. Clear it and your Knight marches to the next one.');
+    if (walk) walkKnight(walk.from, walk.to);
   }
+
+  function mapInfo(t) { $('mapInfo').textContent = t; }
+
   function renderMap() {
-    $('mapStars').textContent = '★ ' + KMA.totalStars(progress) + ' / ' + KMA.LEVELS.length * 3 + ' stars';
+    var n = KMA.LEVELS.length;
+    $('mapStars').textContent = '★ ' + KMA.totalStars(progress) + ' / ' + n * 3 + ' stars';
     var list = $('mapList');
     list.innerHTML = '';
+    list.classList.toggle('flat', !World.ok); pinKey = '';
     KMA.LEVELS.forEach(function (lv, i) {
       var open = KMA.stageOpen(progress, i), b = KMA.BOSSES[i];
       var btn = document.createElement('button');
@@ -1017,19 +1218,77 @@
       btn.setAttribute('data-stage', i);
       btn.setAttribute('data-theme', W.STAGES[i].theme);
       var badge = progress.bosses[i] ? (b.king ? '👑' : '🛡') : '';
-      btn.innerHTML = '<span class="num">' + lv.id + '</span><span class="info"><span class="nm">' + lv.name + '</span>' +
-        (open ? '<span class="st" aria-label="' + progress.stars[i] + ' of 3 stars">' + starText(progress.stars[i]) + '</span>'
-              : '<span class="lock">🔒 Clear ' + KMA.LEVELS[i - 1].name + ' to open</span>') +
-        '</span><span class="badge">' + badge + '</span>';
-      btn.setAttribute('aria-label', 'Stage ' + lv.id + ', ' + lv.name + (open ? ', ' + progress.stars[i] + ' of 3 stars' : ', locked'));
+      var lockText = i > 0 ? '🔒 Clear ' + KMA.LEVELS[i - 1].name + ' to open' : '';
+      btn.innerHTML = '<span class="num">' + (open ? lv.id : '🔒') + '</span><span class="badge">' + badge + '</span>' +
+        '<span class="label"><span class="nm">' + lv.name + '</span>' +
+        (open ? '<span class="st" aria-hidden="true">' + starText(progress.stars[i]) + '</span>' : '<span class="sr-only">' + lockText + '</span>') + '</span>';
+      btn.setAttribute('aria-label', 'Stage ' + lv.id + ', ' + lv.name + (open ? ', ' + progress.stars[i] + ' of 3 stars' : ', locked. ' + lockText.slice(3)));
       if (!open) btn.setAttribute('aria-disabled', 'true');
       btn.addEventListener('click', function () {
         Sound.init(); Sound.click();
-        if (!open) { btn.classList.remove('shake'); void btn.offsetWidth; btn.classList.add('shake'); return; }
+        if (!open) {
+          btn.classList.remove('shake'); void btn.offsetWidth; btn.classList.add('shake');
+          mapInfo(lockText + ' ' + lv.name + '.');
+          return;
+        }
+        mapAt = i;
         playStage(i);
       });
       list.appendChild(btn);
     });
+  }
+
+  // Stage markers sit just under each area of the 3D map, wherever the camera puts it.
+  var PIN_DROP = 34;
+  var pinKey = '';
+  function placePins() {
+    if (!World.ok) return;
+    var list = $('mapList'), pins = list.children, key = innerWidth + 'x' + innerHeight;
+    for (var i = 0; i < pins.length; i++) {
+      var s = World.mapScreen(i); if (!s) continue;
+      pins[i].style.left = Math.round(s.x) + 'px';
+      pins[i].style.top = Math.round(s.y + PIN_DROP) + 'px';
+      key += '|' + Math.round(s.x) + ',' + Math.round(s.y);
+    }
+    if (key !== pinKey) { pinKey = key; fitLabels(); }
+  }
+  // On small screens the names would bump into each other: show only the stars, or just the markers.
+  function boxesClash(els) {
+    var r = els.map(function (e) { return e.getBoundingClientRect(); });
+    var bars = [$('mapTop').getBoundingClientRect(), $('mapBottom').getBoundingClientRect()];
+    function hit(a, b) { return a.width > 0 && b.width > 0 && !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top); }
+    for (var i = 0; i < r.length; i++) {
+      if (bars.some(function (b) { return hit(r[i], b); })) return true;
+      if (r[i].width > 0 && (r[i].left < 0 || r[i].right > innerWidth || r[i].bottom > innerHeight)) return true;
+      for (var j = i + 1; j < r.length; j++) if (hit(r[i], r[j])) return true;
+    }
+    return false;
+  }
+  function fitLabels() {
+    var list = $('mapList'), pins = Array.prototype.slice.call(list.children);
+    var els = pins.concat(pins.map(function (p) { return p.querySelector('.label'); }));
+    var levels = ['', 'tight', 'tighter'];
+    for (var l = 0; l < levels.length; l++) {
+      list.classList.remove('tight', 'tighter');
+      if (levels[l]) list.classList.add(levels[l]);
+      if (!boxesClash(els)) return;
+    }
+  }
+
+  async function walkKnight(from, to) {
+    var id = runId, n = KMA.LEVELS.length;
+    var destPin = to < n ? document.querySelector('.stage-pin[data-stage="' + to + '"]') : null;
+    if (destPin) destPin.classList.add('waiting');
+    await wait(0.5);
+    if (id !== runId) return;
+    mapWalking = true;
+    await World.mapWalk(from, to);
+    if (id !== runId) return;
+    mapWalking = false;
+    mapAt = to;
+    if (destPin) { destPin.classList.remove('waiting'); destPin.classList.add('arrive'); }
+    Sound.correct();
+    mapInfo(to < n ? 'Your Knight reached ' + KMA.LEVELS[to].name + '! Tap it to fight.' : 'Your Knight sits on the throne. The kingdom is safe! 👑');
   }
 
   function showArmoury() {
@@ -1172,6 +1431,7 @@
     lastUnlocks = null;
     if (won) {
       lastUnlocks = KMA.recordStage(progress, i, { stars: stars, flawlessBoss: game.bossMistakes === 0, score: game.score });
+      mapWalk = { from: i, to: i + 1 };
       saveProgress();
     }
     hidePanel();
@@ -1317,6 +1577,7 @@
     }
     // the camera still turns while paused, so players can look around
     if (World.ok) World.update(game.paused ? 0.0001 : dt);
+    if (mode === 'map') placePins();
     if (World.ok) World.render();
   }
   var last = 0;
@@ -1338,7 +1599,7 @@
 
   window.KMA_APP = {
     game: game, step: step, startGame: function (i) { return playStage(i || 0, true); }, playStage: playStage, goToMenu: goToMenu,
-    showMap: showMap, showArmoury: showArmoury, startTutorial: startTutorial, pause: pause, resume: resume,
+    showMap: showMap, mapAt: function () { return mapAt; }, walkNext: function (from) { mapWalk = { from: from, to: from + 1 }; }, showArmoury: showArmoury, startTutorial: startTutorial, pause: pause, resume: resume,
     world: World, cam: cam, visible: visible, init3D: init3D, showCamHint: showCamHint, freeRegion: freeRegion,
     get progress() { return progress; }, set progress(p) { progress = p; saveProgress(); },
     get mode() { return mode; }, get pending() { return pendingAsk; }, get lastUnlocks() { return lastUnlocks; },
@@ -1356,7 +1617,9 @@
     } else { hide('scene'); show('no3d'); }
     goToMenu();
     if (!TEST) requestAnimationFrame(loop);
-    if (/demo/.test(location.hash)) { // used for screenshots: #demo, #demo3 (stage 3), #demo3boss
+    var dw = /demowalk(\d)/.exec(location.hash); // #demowalk2: the Knight marches from stage 2 to stage 3 on the map
+    if (dw) { mapWalk = { from: +dw[1] - 1, to: +dw[1] }; showMap(); }
+    else if (/demo/.test(location.hash)) { // used for screenshots: #demo, #demo3 (stage 3), #demo3boss
       var m = /demo(\d)/.exec(location.hash);
       progress.tutorial = true;
       playStage(m ? +m[1] - 1 : 0, true);

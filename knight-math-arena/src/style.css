@@ -265,28 +265,6 @@ body[data-stage="night"] .card, body[data-stage="graveyard"] .card { border-colo
 @keyframes point { 0%, 100% { margin-top: 10px; } 50% { margin-top: 0; } }
 
 /* ---------- Kingdom map ---------- */
-.map-stars { font-size: 20px !important; font-weight: 900; color: #b8862b; margin: 0 0 8px !important; }
-.map-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
-.stage-pin {
-  display: flex; align-items: center; gap: 10px; text-align: left; min-height: 64px; padding: 8px 10px;
-  background: #fff; color: var(--ink); border: 3px solid #c9a55a; border-radius: 14px; cursor: pointer;
-  box-shadow: 0 4px 0 #b9a77a; font-family: inherit;
-}
-.stage-pin:active { transform: translateY(2px); box-shadow: 0 2px 0 #b9a77a; }
-.stage-pin .num {
-  flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--gold); color: #3a2a10;
-  font-weight: 900; font-size: 19px; display: flex; align-items: center; justify-content: center;
-}
-.stage-pin { min-width: 0; }
-.stage-pin .info { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
-.stage-pin .nm { font-weight: 800; font-size: 16px; line-height: 1.15; }
-.stage-pin .st { color: #d49a1c; font-size: 20px; letter-spacing: 2px; }
-.stage-pin .lock { font-size: 13px; color: #6b5532; }
-.stage-pin .badge { flex: none; font-size: 22px; }
-.stage-pin.locked { background: #e9e2d0; border-color: #b9ae94; box-shadow: none; cursor: default; }
-.stage-pin.locked .num { background: #c9c0aa; color: #6b6150; }
-.stage-pin.cleared { border-color: #3fae5a; }
-.stage-pin[data-theme="graveyard"] .num, .stage-pin[data-theme="night"] .num { background: #a99ae0; }
 
 /* ---------- Armoury (card at the side so the Knight stays in view) ---------- */
 .screen.side { background: transparent; pointer-events: none; }
@@ -312,25 +290,70 @@ body[data-stage="night"] .card, body[data-stage="graveyard"] .card { border-colo
 .shake { animation: shake .4s; }
 
 @media (max-width: 560px) {
-  .stage-pin { min-height: 52px; padding: 6px 8px; gap: 6px; }
-  .stage-pin .nm { font-size: 15px; }
-  .stage-pin .num { width: 30px; height: 30px; font-size: 17px; }
   .screen.side .card { margin: auto 0 0 0; max-width: none; max-height: 58%; }
 }
 @media (max-height: 540px) {
-  .map-list { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-  .stage-pin { min-height: 48px; padding: 5px 8px; }
-  .stage-pin .num { width: 28px; height: 28px; font-size: 16px; }
-  .stage-pin .st { font-size: 16px; }
   .screen.side .card { max-width: 380px; }
   #coach { font-size: 15px; padding: 6px 10px; }
   #hand { font-size: 34px; }
 }
 
-/* Map card: list scrolls inside the card so the buttons always stay on screen */
-.map-card { display: flex; flex-direction: column; max-height: 100%; }
-.map-card .map-list { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 2px 2px 6px; }
-.map-card .btn-row { flex: none; }
-@media (max-width: 400px) {
-  .map-list { grid-template-columns: minmax(0, 1fr); }
+/* Kingdom map: the 3D island fills the screen; a bar at the top and bottom, stage markers over the 3D */
+.screen.map3d { background: transparent; pointer-events: none; flex-direction: column; justify-content: space-between; padding-top: calc(8px + var(--sat)); padding-bottom: calc(8px + var(--sab)); }
+.map-bar {
+  pointer-events: auto; position: relative; z-index: 2; align-self: center; width: 100%; max-width: 560px; text-align: center;
+  background: var(--card); color: var(--ink); border: 3px solid #c9a55a; border-radius: 18px; box-shadow: 0 6px 18px rgba(0,0,0,.3);
+}
+.map-top { display: flex; align-items: baseline; justify-content: center; gap: 14px; padding: 6px 14px; flex-wrap: wrap; }
+.map-top h2 { margin: 0; font-size: 22px; }
+.map-stars { margin: 0; font-size: 18px; font-weight: 900; color: #b8862b; }
+.map-bottom { padding: 8px 12px 10px; }
+.map-bottom .btn-row { margin-top: 6px; }
+.map-info { margin: 0; min-height: 20px; font-size: 15px; font-weight: 700; color: #6b4a14; }
+.map-pins { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.stage-pin {
+  pointer-events: auto; position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; padding: 0; border-radius: 50%;
+  background: #fff8e6; border: 3px solid #b8862b; box-shadow: 0 3px 0 #7a5a1a, 0 4px 10px rgba(0,0,0,.35); cursor: pointer; font-family: inherit; color: var(--ink);
+}
+.stage-pin:active { transform: translateY(2px); }
+.stage-pin .num { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; font-weight: 900; font-size: 20px; color: #5a3a0a; }
+.stage-pin .badge { position: absolute; right: -9px; top: -9px; font-size: 12px; line-height: 1; }
+.stage-pin.cleared .badge { width: 22px; height: 22px; border-radius: 50%; background: #f2c94c; border: 2px solid #7a5a1a; display: flex; align-items: center; justify-content: center; }
+.stage-pin .label {
+  position: absolute; left: 50%; top: calc(100% + 3px); transform: translateX(-50%); width: max-content; max-width: 112px;
+  display: flex; flex-direction: column; align-items: center; padding: 1px 7px 2px; border-radius: 8px;
+  background: rgba(255, 248, 230, .94); box-shadow: 0 1px 4px rgba(0,0,0,.35); line-height: 1.1; pointer-events: none;
+}
+.stage-pin .nm { font-weight: 800; font-size: 13px; text-align: center; }
+.stage-pin .st { color: #c98a12; font-size: 14px; letter-spacing: 1px; }
+.stage-pin.cleared { border-color: #2f8a45; background: #eaf8e4; }
+.stage-pin.locked { background: #ddd5c0; border-color: #9b917a; box-shadow: 0 2px 0 #7b725f, 0 4px 10px rgba(0,0,0,.3); cursor: default; }
+.stage-pin.locked .num { font-size: 17px; filter: grayscale(1); }
+.stage-pin.waiting { filter: grayscale(1) brightness(.92); }
+.stage-pin.arrive { animation: arrive .7s ease-out; }
+@keyframes arrive { 0% { transform: scale(1); } 40% { transform: scale(1.35); box-shadow: 0 0 0 10px rgba(242,201,76,.6); } 100% { transform: scale(1); } }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* without 3D the markers become a plain list */
+.map-pins.flat { position: static; pointer-events: auto; display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; align-content: center; flex: 1; padding: 10px 0 30px; }
+.map-pins.flat .stage-pin { position: relative; margin: 0; width: 104px; height: auto; min-height: 76px; border-radius: 14px; display: flex; flex-direction: column; align-items: center; padding: 4px 4px 6px; }
+.map-pins.flat .stage-pin .num { height: 30px; }
+.map-pins.flat .stage-pin .label { position: static; transform: none; box-shadow: none; background: none; max-width: 100%; }
+.map-pins.flat .label { pointer-events: none; }
+@media (max-height: 540px) {
+  .map-top h2 { font-size: 18px; }
+  .map-stars { font-size: 15px; }
+  .map-bottom { padding: 5px 10px 6px; max-width: 640px; }
+  .map-bottom .btn-row { margin-top: 4px; }
+  .map-bottom .btn { min-height: 44px; padding-top: 6px; padding-bottom: 6px; }
+  .map-info { font-size: 14px; min-height: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .stage-pin.arrive { animation: none; } }
+.map-pins.tight .stage-pin .nm { display: none; }
+.map-pins.tighter .stage-pin .label { display: none; }
+@media (orientation: landscape) and (max-height: 540px) {
+  .screen.map3d { align-items: flex-end; justify-content: center; gap: 8px; }
+  .screen.map3d .map-bar { width: 250px; max-width: 250px; align-self: flex-end; }
+  .map-top { flex-direction: column; align-items: center; gap: 0; }
+  .map-bottom .btn-row { flex-direction: column; gap: 6px; }
+  .map-bottom .btn-row .btn { flex: none; }
 }

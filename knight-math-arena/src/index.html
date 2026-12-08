@@ -94,12 +94,14 @@
   </div>
 
   <!-- Kingdom map -->
-  <div id="mapScreen" class="screen hidden">
-    <div class="card map-card">
-      <div class="kicker">Kingdom map</div>
-      <h2>Choose a stage</h2>
+  <div id="mapScreen" class="screen map3d hidden">
+    <div id="mapTop" class="map-bar map-top">
+      <h2>Kingdom map</h2>
       <p id="mapStars" class="map-stars">★ 0 / 18 stars</p>
-      <div id="mapList" class="map-list"></div>
+    </div>
+    <div id="mapList" class="map-pins"></div>
+    <div id="mapBottom" class="map-bar map-bottom">
+      <p id="mapInfo" class="map-info" aria-live="polite"></p>
       <div class="btn-row">
         <button id="btn-map-back" class="btn secondary">Back</button>
         <button id="btn-armoury" class="btn primary">&#128737; Armoury</button>
